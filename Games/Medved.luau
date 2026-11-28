@@ -2071,23 +2071,31 @@ local WEAPON_TIERS = {
     BaseballBat = 20,
     Knife = 15,
 
-    -- Gun hierarchy
-    GoldenMinigun = 220,
-    Flamethrower = 210,
-    Minigun = 200,
-    RPG = 180,
-    Sniper = 150,
-    HuntingRifle = 120,
-    Rifle = 100,
-    Shotgun = 85,
-    SMG = 65,
-    Revolver = 50,
-    Pistol = 30
+    -- Gun hierarchy (GoldenMinigun > Minigun > Flamethrower > GoldenGun > SMG > Pistol)
+    GoldenMinigun = 1000,
+    Minigun = 850,
+    Flamethrower = 700,
+    GoldenGun = 550,
+    RPG = 500,
+    Sniper = 450,
+    CombatShotgun = 420,
+    SuperShotgun = 400,
+    HuntingRifle = 350,
+    Rifle = 300,
+    AK47 = 280,
+    Shotgun = 250,
+    SMG = 220,
+    OldRifle = 180,
+    Revolver = 150,
+    Pistol = 100
 }
 
 local function getToolDamage(tool)
     if not tool then return 0 end
-    local tierBonus = WEAPON_TIERS[tool.Name] or 0
+    local tier = WEAPON_TIERS[tool.Name]
+    if tier then
+        return tier * 100
+    end
     local cfg = tool:FindFirstChild("Config")
     if cfg then
         local dmgVal = cfg:FindFirstChild("Damage") or cfg:FindFirstChild("DPS")
@@ -2097,11 +2105,10 @@ local function getToolDamage(tool)
             local pellets = (bVal and bVal:IsA("ValueBase") and tonumber(bVal.Value)) or 1
             local frVal = cfg:FindFirstChild("FireRate") or cfg:FindFirstChild("CooldownTime")
             local rate = (frVal and frVal:IsA("ValueBase") and tonumber(frVal.Value)) or 0.25
-            local dps = (dmg * math.max(1, pellets)) / math.max(0.04, rate)
-            return dps + (tierBonus * 2)
+            return (dmg * math.max(1, pellets)) / math.max(0.04, rate)
         end
     end
-    return tierBonus > 0 and (tierBonus * 10) or 10
+    return 10
 end
 
 local function isToolMatchingType(tool, weaponType)
@@ -3288,14 +3295,10 @@ task.spawn(function()
             elevation = 9.2 + damageElevationBoost
             targetHitPart = bear:FindFirstChild("BodyTop") or bear:FindFirstChild("HumanoidRootPart") or bearRoot
         elseif isBurrowingBear then
-            -- BURROWING BEAR: 500 HP aberrant burrower. 85 DMG directional swipe + TouchPart Sphere.
-            -- TouchPart is "Sphere" (relPos Z=+1.15, top reaches Y=+2.00). Swipe top is at Y=+2.00.
-            -- Standoff 2.4 behind bearRoot and elevation 6.8 places Boo-Boo's lower body at Y = +5.00 (+3.0 studs clearance above swipe & sphere ceiling),
-            -- maintaining 100% immunity against touch damage, eruptions, and forward swipes.
-            -- Direct 3D aim onto Hitbox_Chest keeps distance at 6.8 studs (within sonic scream reach) for frame-1 vaporization!
-            standoff = 2.4
-            elevation = 6.8 + (damageElevationBoost or 0)
-            targetHitPart = bear:FindFirstChild("Hitbox_Chest") or bear:FindFirstChild("Hitbox_Head") or bearRoot
+            -- BURROWING BEAR: Erupts & swipes wide! Keep high safe clearance so Sphere/eruption never tags you
+            standoff = 4.0
+            elevation = 9.8 + (damageElevationBoost or 0)
+            targetHitPart = bear:FindFirstChild("Hitbox_Head") or bear:FindFirstChild("Hitbox_Chest") or bearRoot
         elseif isTallBear then
             -- TALL BEAR: 19.5 studs tall! Ground slam strikes Y <= 8; stay high at 7.5 elevation
             standoff = 3.6
@@ -3402,9 +3405,9 @@ task.spawn(function()
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
             aimPos = targetHitPart.Position + Vector3.new(0, 0.4, 0)
         elseif Config.FarmMethod == "Gun" then
-            -- Safe height above Medved/Grizzly claw swipes & jumps + real-time Den/Wall LOS check
-            standoff = math.max(11.5, myRadius + 8.0)
-            elevation = (isGrinderBear or isBallBear or isWallBear) and 11.0 or 7.8
+            -- Safe height above Medved/Grizzly/BurrowingBear swipes & eruptions + real-time Den/Wall LOS check
+            standoff = isBurrowingBear and 18.0 or math.max(12.5, myRadius + 8.5)
+            elevation = (isGrinderBear or isBallBear or isWallBear or isBurrowingBear) and 12.5 or 8.2
             aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 0.4, 0))
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
 
