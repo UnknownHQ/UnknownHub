@@ -1482,6 +1482,29 @@ end
 -- Server-Synchronized Gun Reload & Live Ammo State Machine
 local isReloading = false
 local reloadEndTime = 0
+local toolEquippedAt = {} -- [tool] = tick()
+
+LocalPlayer.CharacterAdded:Connect(function(ch)
+    isReloading = false
+    reloadEndTime = 0
+    table.clear(toolEquippedAt)
+    ch.ChildAdded:Connect(function(child)
+        if child:IsA("Tool") then
+            toolEquippedAt[child] = tick()
+            isReloading = false
+            reloadEndTime = 0
+        end
+    end)
+end)
+if LocalPlayer.Character then
+    LocalPlayer.Character.ChildAdded:Connect(function(child)
+        if child:IsA("Tool") then
+            toolEquippedAt[child] = tick()
+            isReloading = false
+            reloadEndTime = 0
+        end
+    end)
+end
 
 -- Authoritative Ammo State Tracker & Synchronizer
 local currentGunAmmo = {} -- [tool] = currentLoadedAmmo
@@ -1519,11 +1542,9 @@ local function syncAmmoToGUI(tool)
 end
 
 local function getLoadedAmmoFromGUI(tool)
-    if isReloading and tick() >= reloadEndTime then
+    if isReloading and tick() >= reloadEndTime + 0.15 then
         isReloading = false
-        if tool then
-            currentGunAmmo[tool] = getToolMaxClip(tool)
-        end
+        reloadEndTime = 0
     end
     if tick() < reloadEndTime or isReloading then
         return 0, true
@@ -1588,9 +1609,20 @@ local function triggerGunReload(tool)
 
     local config = tool:FindFirstChild("Config")
     local reloadTimeVal = config and config:FindFirstChild("ReloadTime")
-    local reloadDuration = (reloadTimeVal and reloadTimeVal:IsA("ValueBase") and reloadTimeVal.Value) or 2.2
+    local baseReload = (reloadTimeVal and reloadTimeVal:IsA("ValueBase") and reloadTimeVal.Value) or 2.0
+    local reloadScale = 1
+    pcall(function()
+        local gp = ReplicatedStorage:FindFirstChild("GunLibrary") and ReplicatedStorage.GunLibrary:FindFirstChild("GunPerks")
+        if gp then
+            local m = require(gp)
+            if m and m.ReloadScale and config then
+                reloadScale = m.ReloadScale(config, LocalPlayer.Character) or 1
+            end
+        end
+    end)
+    local reloadDuration = math.max(0.25, baseReload * reloadScale)
 
-    reloadEndTime = tick() + reloadDuration + 0.15
+    reloadEndTime = tick() + reloadDuration + 0.05
     isReloading = true
     syncAmmoToGUI(tool)
 
@@ -1623,14 +1655,11 @@ local function triggerGunReload(tool)
         end
     end)
 
-    task.delay(reloadDuration + 0.25, function()
-        if tick() >= reloadEndTime - 0.05 then
+    task.delay(reloadDuration + 0.15, function()
+        if tick() >= reloadEndTime then
             isReloading = false
-            reloadEndTime = 0
-            if tool then
-                currentGunAmmo[tool] = getToolMaxClip(tool)
-                syncAmmoToGUI(tool)
-            end
+            currentGunAmmo[tool] = getToolMaxClip(tool)
+            syncAmmoToGUI(tool)
         end
     end)
 end
@@ -1648,8 +1677,7 @@ local function spinUpMinigun(tool)
     local isMinigun = (spinVal ~= nil) or (tool.Name:lower():find("minigun") ~= nil)
     if not isMinigun then return true end
 
-    local spinTime = (Config.AutoFarmBears or Config.StealthFarm) and 0.18
-        or ((spinVal and spinVal:IsA("ValueBase") and tonumber(spinVal.Value)) or 0.75)
+    local spinTime = (spinVal and spinVal:IsA("ValueBase") and tonumber(spinVal.Value)) or 0.75
     local gunScripts = tool:FindFirstChild("GunScripts")
     local reloadRemote = gunScripts and gunScripts:FindFirstChild("Reload")
 
@@ -1686,28 +1714,25 @@ local function stopAllMinigunSpins()
     table.clear(minigunSpinStart)
 end
 
-local function getToolFireRate(tool, forAutoFarm)
+local function getToolFireRate(tool)
     if not tool then return 0.20 end
     local toolName = tool.Name:lower()
     local cfg = tool:FindFirstChild("Config")
     local fr = cfg and cfg:FindFirstChild("FireRate")
     local cfgRate = (fr and fr:IsA("ValueBase") and tonumber(fr.Value)) or nil
-    local isShotgun = toolName:find("shotgun") ~= nil
-    if forAutoFarm or Config.RapidFire then
+    if Config.RapidFire then
         if toolName:find("minigun") or (cfg and cfg:FindFirstChild("SpinUp")) then
-            return 0.045
-        end
-        if isShotgun then
-            return math.max(0.42, (cfgRate or 0.70) * 0.68)
+            return 0.05
         end
         if cfgRate then
-            return math.max(0.055, cfgRate * 0.65)
+            return math.max(0.06, cfgRate * 0.72)
         end
-        return 0.07
+        return 0.08
     end
     if toolName:find("minigun") then
         return 0.06 -- Ultra-rapid fire for Basic & Golden Miniguns
     end
+    local isShotgun = toolName:find("shotgun") ~= nil
     if isShotgun then
         return math.max(cfgRate or 0.70, 0.65) -- Authentic shotgun pump action cycle time
     end
@@ -1734,17 +1759,40 @@ local function shootTargetBear(tool, bear, bearPart)
     local fireRemote = gunScripts and gunScripts:FindFirstChild("FireBullet")
     if not fireRemote then return end
 
-    -- Minigun Spin-Up Gate (Server-Authoritative validation: bullets only connect when spun up)
+    -- Wait only the real GunPerks.EquipDelay so the first shots never get rejected
+    local cfg = tool:FindFirstChild("Config")
+    local eqVal = cfg and cfg:FindFirstChild("EquipDelay")
+    local equipDelay = (eqVal and eqVal:IsA("ValueBase") and tonumber(eqVal.Value)) or 0
+    if equipDelay > 0 then
+        local eqSpeed = tonumber(char:GetAttribute("GunEquipSpeed")) or 0
+        local realEqDelay = equipDelay / math.max(1, eqSpeed + 1)
+        if not toolEquippedAt[tool] then toolEquippedAt[tool] = tick() - realEqDelay end
+        if (tick() - toolEquippedAt[tool]) < realEqDelay then
+            return
+        end
+    end
+
+    -- Minigun Spin-Up Gate (only for actual Miniguns / SpinUp weapons)
     local isSpun = spinUpMinigun(tool)
     if not isSpun then
         pcall(function() tool:Activate() end)
         return
     end
 
-    -- 0. Gun Cycle / Fire Rate Debounce:
-    -- Shotguns require authentic pump action cycle time (0.70s).
-    -- Spamming shots every frame like an AK-47 causes server to drop packets and deal 0 damage!
-    local fireRate = getToolFireRate(tool, Config.AutoFarmBears or Config.StealthFarm)
+    -- 0. Gun Cycle / Fire Rate Debounce (tuned to max server-accepted speed using GunPerks.FireInterval):
+    local fireRate = getToolFireRate(tool)
+    pcall(function()
+        local gp = ReplicatedStorage:FindFirstChild("GunLibrary") and ReplicatedStorage.GunLibrary:FindFirstChild("GunPerks")
+        if gp and cfg then
+            local m = require(gp)
+            if m and m.FireInterval then
+                local srvRate = m.FireInterval(cfg, char)
+                if type(srvRate) == "number" and srvRate > 0 then
+                    fireRate = math.max(0.045, srvRate * (Config.RapidFire and 0.82 or 0.94))
+                end
+            end
+        end
+    end)
     local now = tick()
     if now - (lastGunShotTime[tool] or 0) < fireRate then
         return
@@ -1810,9 +1858,7 @@ local function shootTargetBear(tool, bear, bearPart)
     -- Dispatching all pellets simultaneously with realistic ballistics spread guarantees full damage!
     local isShotgun = tool.Name:lower():find("shotgun") ~= nil
     local numBullets = 1
-    local cfg = tool:FindFirstChild("Config")
-    if cfg then
-        local bVal = cfg:FindFirstChild("Bullets") or cfg:FindFirstChild("NumBullets") or cfg:FindFirstChild("Pellets") or cfg:FindFirstChild("ShotCount")
+    local bVal = cfg and (cfg:FindFirstChild("BulletsPerShot") or cfg:FindFirstChild("Bullets") or cfg:FindFirstChild("NumBullets") or cfg:FindFirstChild("Pellets") or cfg:FindFirstChild("ShotCount"))
         if bVal and bVal:IsA("ValueBase") then
             numBullets = math.max(1, tonumber(bVal.Value) or 1)
         elseif isShotgun then
@@ -3436,11 +3482,12 @@ task.spawn(function()
         if Config.FarmMethod == "Melee" then
             if bestTool then
                 applyWeaponMods(bestTool)
-                -- Auto Farm ONLY overclocked melee cadence (respects server swing floor so every hit registers)
                 local cfg = bestTool:FindFirstChild("Config")
-                local cdVal = cfg and (cfg:FindFirstChild("Cooldown") or cfg:FindFirstChild("SwingCooldown") or cfg:FindFirstChild("AttackSpeed"))
-                local cfgCd = (cdVal and cdVal:IsA("ValueBase") and tonumber(cdVal.Value)) or nil
-                local meleeInterval = isRageActive and 0.04 or (cfgCd and math.max(0.08, cfgCd * 0.68) or 0.09)
+                local cdVal = cfg and cfg:FindFirstChild("CooldownTime")
+                local windVal = cfg and cfg:FindFirstChild("WindupTime")
+                local baseCd = (cdVal and cdVal:IsA("ValueBase") and tonumber(cdVal.Value)) or 1.0
+                local windup = (windVal and windVal:IsA("ValueBase") and tonumber(windVal.Value)) or 0.12
+                local meleeInterval = isRageActive and 0.08 or math.max(0.18, baseCd * 0.82)
                 if tick() - lastMeleeSwing >= meleeInterval then
                     lastMeleeSwing = tick()
                     pcall(function()
@@ -3450,14 +3497,24 @@ task.spawn(function()
                     local meleeRemote = bestTool:FindFirstChild("MeleeRemote", true)
                         or (bestTool:FindFirstChild("MeleeScripts") and bestTool.MeleeScripts:FindFirstChild("MeleeRemote"))
                     if meleeRemote and targetHitPart then
+                        -- Server requires "Swing" before accepting "Hit"
                         pcall(function()
-                            meleeRemote:FireServer("Hit", targetHitPart)
+                            meleeRemote:FireServer("Swing")
                         end)
-                        if bearRoot and bearRoot ~= targetHitPart then
-                            pcall(function()
-                                meleeRemote:FireServer("Hit", bearRoot)
-                            end)
-                        end
+                        local hitTarget = targetHitPart
+                        local hitBackup = (bearRoot and bearRoot ~= targetHitPart) and bearRoot or nil
+                        task.delay(math.clamp(windup * 0.5, 0.03, 0.14), function()
+                            if meleeRemote and meleeRemote.Parent and hitTarget and hitTarget.Parent then
+                                pcall(function()
+                                    meleeRemote:FireServer("Hit", hitTarget)
+                                end)
+                                if hitBackup and hitBackup.Parent then
+                                    pcall(function()
+                                        meleeRemote:FireServer("Hit", hitBackup)
+                                    end)
+                                end
+                            end
+                        end)
                     end
                 end
             end
@@ -3478,10 +3535,12 @@ task.spawn(function()
                 applyWeaponMods(bestTool)
                 local currentAmmo, reloading = getLoadedAmmoFromGUI(bestTool)
                 if not reloading and currentAmmo <= 0 and tick() >= reloadEndTime then
+                    stopMinigunSpin(bestTool)
                     triggerGunReload(bestTool)
                 elseif not reloading and currentAmmo > 0 then
                     shootTargetBear(bestTool, bear, targetHitPart)
                 elseif not reloading and currentAmmo <= 0 then
+                    stopMinigunSpin(bestTool)
                     triggerGunReload(bestTool)
                 end
             end
@@ -5088,83 +5147,50 @@ end)
 
 Hub.CreateSection(miscTab, "Funny & Broken Glitches")
 
-local ghostSeatTarget = nil
-local ghostSeatSavedCF = nil
+local ghostInvisActive = false
+local ghostSavedHipHeight = nil
+local ghostInvisConn = nil
 Hub.CreateToggle(miscTab, "Ghost Seat Desync (Invisible Model)", false, function(val)
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if not char or not hum or not root then return end
+    ghostInvisActive = val
+
+    if ghostInvisConn then
+        ghostInvisConn:Disconnect()
+        ghostInvisConn = nil
+    end
 
     if val then
-        -- Find a REAL server-replicated Seat/VehicleSeat in workspace so the server welds & desyncs your model
-        local bestSeat, bestDist = nil, math.huge
-        for _, d in ipairs(workspace:GetDescendants()) do
-            if (d:IsA("Seat") or d:IsA("VehicleSeat")) and d.Name ~= "GhostDesyncSeat" and not d.Disabled and not d.Occupant then
-                local dist = (d.Position - root.Position).Magnitude
-                if dist < bestDist then
-                    bestDist = dist
-                    bestSeat = d
+        if not char or not hum then return end
+        ghostSavedHipHeight = hum.HipHeight
+        hum.HipHeight = -6.5
+        ghostInvisConn = RunService.RenderStepped:Connect(function()
+            if not ghostInvisActive then return end
+            local c = LocalPlayer.Character
+            local h = c and c:FindFirstChildOfClass("Humanoid")
+            if h and h.HipHeight ~= -6.5 then
+                h.HipHeight = -6.5
+            end
+            if c then
+                for _, d in ipairs(c:GetDescendants()) do
+                    if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
+                        d.LocalTransparencyModifier = 0.65
+                    end
+                end
+            end
+        end)
+        Hub.Notify("Ghost Invis", "Underground Desync: ACTIVE (Model sunk below floor!)", 3)
+    else
+        if char and hum then
+            hum.HipHeight = ghostSavedHipHeight or 2.0
+            for _, d in ipairs(char:GetDescendants()) do
+                if d:IsA("BasePart") then
+                    d.LocalTransparencyModifier = 0
                 end
             end
         end
-
-        if not bestSeat then
-            Hub.Notify("Ghost Seat", "No real server Seat found on this map!", 3)
-            return
-        end
-
-        ghostSeatSavedCF = root.CFrame
-        ghostSeatTarget = bestSeat
-        silenceTelemetry()
-        root.CFrame = bestSeat.CFrame + Vector3.new(0, 2, 0)
-        root.AssemblyLinearVelocity = Vector3.zero
-
-        local sat = false
-        for _ = 1, 20 do
-            if hum.SeatPart == bestSeat then
-                sat = true
-                break
-            end
-            pcall(function() bestSeat:Sit(hum) end)
-            task.wait(0.04)
-        end
-
-        if not sat then
-            root.CFrame = ghostSeatSavedCF
-            ghostSeatTarget = nil
-            Hub.Notify("Ghost Seat", "Failed to sit on server seat — try again!", 2.5)
-            return
-        end
-
-        -- Break local SeatWeld while server keeps you welded/seated on the chair -> FE invisible desync!
-        task.wait(0.08)
-        for _, w in ipairs(bestSeat:GetChildren()) do
-            if w:IsA("Weld") and w.Name == "SeatWeld" then
-                w:Destroy()
-            end
-        end
-        for _, w in ipairs(root:GetChildren()) do
-            if w:IsA("Weld") and w.Name == "SeatWeld" then
-                w:Destroy()
-            end
-        end
-        hum.Sit = false
-        root.CFrame = ghostSeatSavedCF
-        root.AssemblyLinearVelocity = Vector3.zero
-        Hub.Notify("Ghost Seat", "FE Seat Invisible ACTIVE (Body left at " .. bestSeat.Name .. ")!", 3.5)
-    else
-        if ghostSeatTarget and ghostSeatTarget.Parent then
-            local restoreCF = root.CFrame
-            root.CFrame = ghostSeatTarget.CFrame + Vector3.new(0, 3.5, 0)
-            hum.Sit = false
-            hum.Jump = true
-            task.wait(0.08)
-            root.CFrame = restoreCF
-        end
-        ghostSeatTarget = nil
-        ghostSeatSavedCF = nil
-        Hub.Notify("Ghost Seat", "Ghost Seat: OFF (Re-synced)", 2)
+        ghostSavedHipHeight = nil
+        Hub.Notify("Ghost Invis", "Underground Desync: OFF", 2)
     end
 end)
 
