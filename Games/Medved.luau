@@ -3317,13 +3317,10 @@ task.spawn(function()
             elevation = 6.2 + damageElevationBoost
             targetHitPart = bear:FindFirstChild("Hitbox_Chest") or bear:FindFirstChild("Hitbox_Body") or bearRoot
         elseif isGrinderBear then
-            -- GRINDER: 35.6-stud giant mech monstrosity!
-            -- Hitbox_Wheel has a 15.3-stud diameter (crushes any player near ground level Y <= 7.65).
-            -- Hitbox_Head is at Y = +20.10, Hitbox_Chest is at Y = +12.07. All 4 guns point FORWARD (-Z).
-            -- Elevating to 18.5 studs places Boo-Boo 10.8 studs above the crushing wheel and in the dorsal head pocket!
-            -- Standoff 3.6 behind Hitbox_Head connects sonic scream 100% with 0 wheel/bullet damage!
-            standoff = 3.6
-            elevation = 18.5 + damageElevationBoost
+            -- GRINDER: 35.6-stud giant mech! Guns & flamethrower sit at Y = +12.07, Hitbox_Head at Y = +20.10.
+            -- Elevating to 21.5 studs behind Hitbox_Head keeps you strictly above head/guns/flamethrower & wheel!
+            standoff = 3.2
+            elevation = 21.5 + damageElevationBoost
             targetHitPart = bear:FindFirstChild("Hitbox_Head") or bear:FindFirstChild("Hitbox_Chest") or bearRoot
         elseif isRangedBear then
             -- RANGED BEAR: Spike quills
@@ -3412,13 +3409,13 @@ task.spawn(function()
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
             aimPos = targetHitPart.Position + Vector3.new(0, 0.4, 0)
         elseif Config.FarmMethod == "Gun" then
-            -- Safe height above Medved/Grizzly/BurrowingBear/PsychoBear swipes, slams & eruptions + real-time Den/Wall LOS check
-            standoff = isBurrowingBear and 18.0 or (isPsychoBear and 15.0 or math.max(12.5, myRadius + 8.5))
-            elevation = (isGrinderBear or isBallBear or isWallBear or isBurrowingBear or isPsychoBear) and 12.5 or 8.2
+            -- Safe height above Medved/Grizzly/BurrowingBear/PsychoBear/GrinderBear weapons + real-time Den/Wall LOS check
+            standoff = isGrinderBear and 14.0 or (isBurrowingBear and 18.0 or (isPsychoBear and 15.0 or math.max(12.5, myRadius + 8.5)))
+            elevation = isGrinderBear and 24.5 or ((isBallBear or isWallBear or isBurrowingBear or isPsychoBear) and 12.5 or 8.2)
             aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 0.4, 0))
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
 
-            -- If Den / Wall blocks line-of-sight from rear standoff, automatically pick first clear angle (front/sides/high)
+            -- If Den / Wall blocks line-of-sight from rear standoff, pick clear side/overhead angle (NEVER front of Grinder/Psycho!)
             local losParams = RaycastParams.new()
             losParams.FilterType = Enum.RaycastFilterType.Exclude
             local ignoreList = { char, bear }
@@ -3429,12 +3426,16 @@ task.spawn(function()
             if Workspace:Raycast(targetPos, aimPos - targetPos, losParams) then
                 local rightVec = flatLook:Cross(Vector3.yAxis)
                 local sideVec = rightVec.Magnitude > 0.05 and rightVec.Unit or Vector3.new(1, 0, 0)
+                local highY = isGrinderBear and 26.5 or 11.5
+                local sideY = isGrinderBear and 24.5 or 6.5
                 local candidates = {
-                    bearRoot.Position + (flatLook * standoff) + Vector3.new(0, 6.5, 0),
-                    bearRoot.Position + (sideVec * standoff) + Vector3.new(0, 6.5, 0),
-                    bearRoot.Position - (sideVec * standoff) + Vector3.new(0, 6.5, 0),
-                    bearRoot.Position + Vector3.new(0, 11.5, 0)
+                    bearRoot.Position + Vector3.new(0, highY, 0),
+                    bearRoot.Position + (sideVec * standoff) + Vector3.new(0, sideY, 0),
+                    bearRoot.Position - (sideVec * standoff) + Vector3.new(0, sideY, 0),
                 }
+                if not isGrinderBear and not isPsychoBear then
+                    table.insert(candidates, bearRoot.Position + (flatLook * standoff) + Vector3.new(0, 6.5, 0))
+                end
                 for _, cand in ipairs(candidates) do
                     if not Workspace:Raycast(cand, aimPos - cand, losParams) then
                         targetPos = cand
