@@ -1829,16 +1829,28 @@ local function shootTargetBear(tool, bear, bearPart)
     local muzzle = tool:FindFirstChild("Handle") and tool.Handle:FindFirstChild("Muzzle")
     local muzzlePos = muzzle and muzzle.WorldCFrame.Position or (root.Position + Vector3.new(0, 1.5, 0))
 
-    -- Target verified hitbox part directly facing player from rear standoff
-    local targetPart = bearPart 
-        or bear:FindFirstChild("Hitbox_Hips") 
-        or bear:FindFirstChild("Hitbox_Pelvis") 
-        or bear:FindFirstChild("Hitbox_Wheel") 
-        or bear:FindFirstChild("Hitbox_Body") 
-        or bear:FindFirstChild("Hitbox_Chest") 
-        or bear:FindFirstChild("Hitbox_Head") 
-        or bear.PrimaryPart 
-        or bear:FindFirstChildOfClass("BasePart")
+    -- Target headshot / critical hitbox first (WallBear uses BodyTop/Head so wall shell never blocks damage)
+    local isWall = bear.Name:lower():find("wall") ~= nil
+    local targetPart
+    if isWall then
+        targetPart = bear:FindFirstChild("BodyTop")
+            or bear:FindFirstChild("Head")
+            or bear:FindFirstChild("Hitbox_Head")
+            or bear:FindFirstChild("HumanoidRootPart")
+            or bearPart
+            or bear.PrimaryPart
+            or bear:FindFirstChildOfClass("BasePart")
+    else
+        targetPart = bear:FindFirstChild("Hitbox_Crown")
+            or bear:FindFirstChild("Hitbox_Head")
+            or bear:FindFirstChild("Head")
+            or bear:FindFirstChild("BodyTop")
+            or bear:FindFirstChild("Hitbox_Chest")
+            or bearPart
+            or bear:FindFirstChild("Hitbox_Body")
+            or bear.PrimaryPart
+            or bear:FindFirstChildOfClass("BasePart")
+    end
     if not targetPart then return end
     local hitPos = targetPart.Position
 
@@ -1882,29 +1894,27 @@ local function shootTargetBear(tool, bear, bearPart)
     end
 
     local hitData = {}
-    if isShotgun or numBullets > 1 then
-        -- Target verified critical hitboxes directly reachable from rear angle
-        local targetParts = {
-            targetPart,
-            bearPart or targetPart,
-            bear:FindFirstChild("Hitbox_Hips") or bear:FindFirstChild("Hitbox_Pelvis") or targetPart,
-            bear:FindFirstChild("Hitbox_Body") or bear:FindFirstChild("Hitbox_Wheel") or targetPart,
-            bear:FindFirstChild("Hitbox_Chest") or bear:FindFirstChild("Hitbox_Torso") or targetPart
-        }
-        local validParts = {}
-        for _, p in ipairs(targetParts) do
-            if p and p:IsA("BasePart") then
+    local pelletMult = (Config.MultiBullet ~= false) and 2 or 1
+    local totalBullets = math.min(16, numBullets * pelletMult)
+    if isShotgun or totalBullets > 1 then
+        local validParts = { targetPart }
+        for _, p in ipairs({
+            bear:FindFirstChild("Hitbox_Crown"),
+            bear:FindFirstChild("Hitbox_Head"),
+            bear:FindFirstChild("Head"),
+            bear:FindFirstChild("BodyTop"),
+            bear:FindFirstChild("Hitbox_Chest")
+        }) do
+            if p and p:IsA("BasePart") and p ~= targetPart then
                 table.insert(validParts, p)
             end
         end
-        if #validParts == 0 then table.insert(validParts, targetPart) end
 
-        -- Scatter pellets realistically across target hitboxes with micro-spread offsets
-        for i = 1, numBullets do
+        for i = 1, totalBullets do
             local chosenPart = validParts[((i - 1) % #validParts) + 1]
-            local angle = (i / numBullets) * math.pi * 2
-            local spreadRadius = (i == 1) and 0 or (0.25 + (i % 3) * 0.15)
-            local spreadOffset = (i == 1) and Vector3.zero or Vector3.new(math.cos(angle) * spreadRadius, math.sin(angle) * spreadRadius, math.sin(angle * 2) * 0.2)
+            local angle = (i / totalBullets) * math.pi * 2
+            local spreadRadius = (i == 1) and 0 or 0.12
+            local spreadOffset = (i == 1) and Vector3.zero or Vector3.new(math.cos(angle) * spreadRadius, math.sin(angle) * spreadRadius, 0)
 
             table.insert(hitData, {
                 hit = chosenPart,
@@ -3392,15 +3402,53 @@ task.spawn(function()
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
             aimPos = targetHitPart.Position + Vector3.new(0, 0.4, 0)
         elseif Config.FarmMethod == "Gun" then
-            -- Keep clear direct line-of-sight without flying above roofs/ceilings
-            standoff = math.max(9.5, myRadius + 6.5)
-            elevation = (isGrinderBear or isBallBear) and 10.5 or 4.8
+            -- Safe height above Medved/Grizzly claw swipes & jumps + real-time Den/Wall LOS check
+            standoff = math.max(11.5, myRadius + 8.0)
+            elevation = (isGrinderBear or isBallBear or isWallBear) and 11.0 or 7.8
+            aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 0.4, 0))
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
-            aimPos = targetHitPart.Position + Vector3.new(0, 0.25, 0)
+
+            -- If Den / Wall blocks line-of-sight from rear standoff, automatically pick first clear angle (front/sides/high)
+            local losParams = RaycastParams.new()
+            losParams.FilterType = Enum.RaycastFilterType.Exclude
+            local ignoreList = { char, bear }
+            local bearsFolder = Workspace:FindFirstChild("Bears")
+            if bearsFolder then table.insert(ignoreList, bearsFolder) end
+            losParams.FilterDescendantsInstances = ignoreList
+
+            if Workspace:Raycast(targetPos, aimPos - targetPos, losParams) then
+                local rightVec = flatLook:Cross(Vector3.yAxis)
+                local sideVec = rightVec.Magnitude > 0.05 and rightVec.Unit or Vector3.new(1, 0, 0)
+                local candidates = {
+                    bearRoot.Position + (flatLook * standoff) + Vector3.new(0, 6.5, 0),
+                    bearRoot.Position + (sideVec * standoff) + Vector3.new(0, 6.5, 0),
+                    bearRoot.Position - (sideVec * standoff) + Vector3.new(0, 6.5, 0),
+                    bearRoot.Position + Vector3.new(0, 11.5, 0)
+                }
+                for _, cand in ipairs(candidates) do
+                    if not Workspace:Raycast(cand, aimPos - cand, losParams) then
+                        targetPos = cand
+                        break
+                    end
+                end
+            end
         elseif Config.FarmMethod == "Bear Attack" then
-            -- Keep per-bear calibrated dorsal blindspot (never force 7.0+ out of melee reach) + safe +0.4 clearance
-            standoff = math.clamp(standoff or 2.0, 1.5, 3.6)
-            elevation = (elevation or 4.6) + 0.4 + math.min(damageElevationBoost or 0, 1.6)
+            -- Keep per-bear calibrated dorsal blindspot + safe +0.8 clearance + crowd safety lift if another Medved is underneath
+            local crowdLift = 0
+            local bearsFolder = Workspace:FindFirstChild("Bears")
+            if bearsFolder then
+                for _, other in ipairs(bearsFolder:GetChildren()) do
+                    if other ~= bear and other:IsA("Model") then
+                        local oRoot = other:FindFirstChild("HumanoidRootPart") or other.PrimaryPart
+                        if oRoot and (oRoot.Position - bearRoot.Position).Magnitude < 12.0 then
+                            crowdLift = 1.6
+                            break
+                        end
+                    end
+                end
+            end
+            standoff = math.clamp(standoff or 2.0, 1.8, 3.6)
+            elevation = (elevation or 4.6) + 0.8 + crowdLift + math.min(damageElevationBoost or 0, 1.4)
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
             aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 0.4, 0))
             if isBallBear then
@@ -4536,6 +4584,11 @@ end)
 Hub.CreateToggle(combatTab, "No Spread / Recoil", Config.NoSpread, function(val)
     Config.NoSpread = val
     Hub.Notify("Firearms", val and "No Spread / Recoil: ACTIVE" or "No Spread: OFF", 2)
+end)
+
+Hub.CreateToggle(combatTab, "OP Headshot Multi-Bullet (2x Pellets)", Config.MultiBullet ~= false, function(val)
+    Config.MultiBullet = val
+    Hub.Notify("Firearms", val and "OP 2x Headshot Pellets: ACTIVE" or "Multi-Bullet: OFF", 2)
 end)
 
 
