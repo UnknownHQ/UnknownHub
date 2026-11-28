@@ -486,13 +486,24 @@ local function triggerRemotePrestige()
         return
     end
 
+    -- Pre-check cooldown BEFORE moving anywhere
+    local preStatus = getPrestigeCooldownStatus()
+    if preStatus:find("On Cooldown") then
+        Hub.Notify("Prestige Locked", preStatus, 3.5)
+        return
+    end
+
     local char = LocalPlayer.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
     local screen = pc:FindFirstChild("ComputerScreen")
+    local origCF = root and root.CFrame or nil
+    local didTeleport = false
+
     if root and screen and (root.Position - screen.Position).Magnitude > 18 then
         silenceTelemetry()
         root.CFrame = screen.CFrame * CFrame.new(0, 0, -4)
         root.AssemblyLinearVelocity = Vector3.zero
+        didTeleport = true
         task.wait(0.18)
     end
 
@@ -501,6 +512,11 @@ local function triggerRemotePrestige()
         Hub.Notify("Prestige", "PRESTIGE GRANTED! Resetting with prestige rewards 🌟", 4)
     else
         local status = getPrestigeCooldownStatus()
+        if didTeleport and root and root.Parent and origCF then
+            silenceTelemetry()
+            root.CFrame = origCF
+            root.AssemblyLinearVelocity = Vector3.zero
+        end
         Hub.Notify("Prestige Locked", status, 3.5)
     end
 end
