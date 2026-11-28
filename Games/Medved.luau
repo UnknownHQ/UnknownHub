@@ -3409,37 +3409,49 @@ task.spawn(function()
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
             aimPos = targetHitPart.Position + Vector3.new(0, 0.4, 0)
         elseif Config.FarmMethod == "Gun" then
-            -- Safe height above Medved/Grizzly/BurrowingBear/PsychoBear/GrinderBear/WallBear weapons + real-time Den/Wall LOS check
-            standoff = isGrinderBear and 14.0 or (isBurrowingBear and 18.0 or (isWallBear and 16.0 or (isPsychoBear and 15.0 or math.max(12.5, myRadius + 8.5))))
-            elevation = isGrinderBear and 24.5 or (isWallBear and 18.5 or ((isBallBear or isBurrowingBear or isPsychoBear) and 12.5 or 8.2))
-            aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 0.4, 0))
-            targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
+            -- Safe height & evasion orbit above Medved/Grizzly/BurrowingBear/PsychoBear/GrinderBear/WallBear/RangedBear
+            if isGrinderBear then
+                -- Grinder is a tank (PivotRate=64 deg/s, weapons at Y=12..16). Orbit overhead at ~315 deg/s so its guns/flamethrower can NEVER lock on!
+                local ang = os.clock() * 5.5
+                local orbitR = 3.5
+                aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 20.1, 0))
+                targetPos = bearRoot.Position + Vector3.new(math.cos(ang) * orbitR, 27.5, math.sin(ang) * orbitR)
+            elseif isRangedBear then
+                -- Orbit Ranged/GrizzlyRanged bears so projectiles miss
+                local ang = os.clock() * 3.4
+                local orbitR = 10.5
+                aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 0.4, 0))
+                targetPos = bearRoot.Position + Vector3.new(math.cos(ang) * orbitR, 13.5, math.sin(ang) * orbitR)
+            else
+                standoff = isBurrowingBear and 18.0 or (isWallBear and 16.0 or (isPsychoBear and 15.0 or math.max(12.5, myRadius + 8.5)))
+                elevation = isWallBear and 18.5 or ((isBallBear or isBurrowingBear or isPsychoBear) and 12.5 or 10.5)
+                aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 0.4, 0))
+                targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
 
-            -- If Den / Wall blocks line-of-sight from rear standoff, pick clear side/overhead angle (NEVER front of Grinder/Psycho!)
-            local losParams = RaycastParams.new()
-            losParams.FilterType = Enum.RaycastFilterType.Exclude
-            local ignoreList = { char, bear }
-            local bearsFolder = Workspace:FindFirstChild("Bears")
-            if bearsFolder then table.insert(ignoreList, bearsFolder) end
-            losParams.FilterDescendantsInstances = ignoreList
+                -- If Den / Wall blocks line-of-sight from rear standoff, pick clear side/overhead angle (NEVER front of Psycho!)
+                local losParams = RaycastParams.new()
+                losParams.FilterType = Enum.RaycastFilterType.Exclude
+                local ignoreList = { char, bear }
+                local bearsFolder = Workspace:FindFirstChild("Bears")
+                if bearsFolder then table.insert(ignoreList, bearsFolder) end
+                losParams.FilterDescendantsInstances = ignoreList
 
-            if Workspace:Raycast(targetPos, aimPos - targetPos, losParams) then
-                local rightVec = flatLook:Cross(Vector3.yAxis)
-                local sideVec = rightVec.Magnitude > 0.05 and rightVec.Unit or Vector3.new(1, 0, 0)
-                local highY = isGrinderBear and 26.5 or 11.5
-                local sideY = isGrinderBear and 24.5 or 6.5
-                local candidates = {
-                    bearRoot.Position + Vector3.new(0, highY, 0),
-                    bearRoot.Position + (sideVec * standoff) + Vector3.new(0, sideY, 0),
-                    bearRoot.Position - (sideVec * standoff) + Vector3.new(0, sideY, 0),
-                }
-                if not isGrinderBear and not isPsychoBear then
-                    table.insert(candidates, bearRoot.Position + (flatLook * standoff) + Vector3.new(0, 6.5, 0))
-                end
-                for _, cand in ipairs(candidates) do
-                    if not Workspace:Raycast(cand, aimPos - cand, losParams) then
-                        targetPos = cand
-                        break
+                if Workspace:Raycast(targetPos, aimPos - targetPos, losParams) then
+                    local rightVec = flatLook:Cross(Vector3.yAxis)
+                    local sideVec = rightVec.Magnitude > 0.05 and rightVec.Unit or Vector3.new(1, 0, 0)
+                    local candidates = {
+                        bearRoot.Position + Vector3.new(0, 14.5, 0),
+                        bearRoot.Position + (sideVec * standoff) + Vector3.new(0, 9.5, 0),
+                        bearRoot.Position - (sideVec * standoff) + Vector3.new(0, 9.5, 0),
+                    }
+                    if not isPsychoBear then
+                        table.insert(candidates, bearRoot.Position + (flatLook * standoff) + Vector3.new(0, 9.5, 0))
+                    end
+                    for _, cand in ipairs(candidates) do
+                        if not Workspace:Raycast(cand, aimPos - cand, losParams) then
+                            targetPos = cand
+                            break
+                        end
                     end
                 end
             end
