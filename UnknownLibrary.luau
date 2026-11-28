@@ -5462,10 +5462,24 @@ return function(opts)
 
     -- Tab & Component Factories
 
+    local function resolveContainer(parent)
+        if typeof(parent) == "Instance" then
+            return parent
+        end
+        if type(parent) == "table" then
+            local c = rawget(parent, "Content") or rawget(parent, "Page") or rawget(parent, "Container") or rawget(parent, "Frame")
+            if typeof(c) == "Instance" then return c end
+            local mt = getmetatable(parent)
+            if type(mt) == "table" and typeof(mt.__index) == "Instance" then
+                return mt.__index
+            end
+        end
+        return nil
+    end
+
     local function wrapVisible(fn)
         return function(parent, ...)
-            local container = (typeof(parent) == "Instance" and parent)
-                or (type(parent) == "table" and (parent.Content or parent.Page or parent.Container or parent.Frame))
+            local container = resolveContainer(parent)
             local before = {}
             if container then
                 for _, ch in ipairs(container:GetChildren()) do
@@ -5487,8 +5501,9 @@ return function(opts)
                     for _, g in ipairs(added) do
                         if g and g.Parent then g.Visible = vis end
                     end
-                    if res.Frame and typeof(res.Frame) == "Instance" then
-                        res.Frame.Visible = vis
+                    local f = rawget(res, "Frame")
+                    if typeof(f) == "Instance" then
+                        f.Visible = vis
                     end
                 end
                 res.Show = function() res.SetVisible(true) end
