@@ -5462,6 +5462,42 @@ return function(opts)
 
     -- Tab & Component Factories
 
+    local function wrapVisible(fn)
+        return function(parent, ...)
+            local container = (typeof(parent) == "Instance" and parent)
+                or (type(parent) == "table" and (parent.Content or parent.Page or parent.Container or parent.Frame))
+            local before = {}
+            if container then
+                for _, ch in ipairs(container:GetChildren()) do
+                    before[ch] = true
+                end
+            end
+            local res = fn(parent, ...)
+            local added = {}
+            if container then
+                for _, ch in ipairs(container:GetChildren()) do
+                    if not before[ch] and ch:IsA("GuiObject") then
+                        table.insert(added, ch)
+                    end
+                end
+            end
+            if type(res) == "table" then
+                res.SetVisible = function(selfOrVis, maybeVis)
+                    local vis = (type(selfOrVis) == "boolean") and selfOrVis or (maybeVis == true)
+                    for _, g in ipairs(added) do
+                        if g and g.Parent then g.Visible = vis end
+                    end
+                    if res.Frame and typeof(res.Frame) == "Instance" then
+                        res.Frame.Visible = vis
+                    end
+                end
+                res.Show = function() res.SetVisible(true) end
+                res.Hide = function() res.SetVisible(false) end
+            end
+            return res
+        end
+    end
+
     Hub.CreateTab = createTab
 
     Hub.createTab = createTab
@@ -5470,33 +5506,33 @@ return function(opts)
 
     Hub.createPage = createTab
 
-    Hub.CreateSection = createSection
+    Hub.CreateSection = wrapVisible(createSection)
 
-    Hub.createSection = createSection
+    Hub.createSection = Hub.CreateSection
 
-    Hub.addSection = createSection
+    Hub.addSection = Hub.CreateSection
 
-    Hub.CreateToggle = createToggle
+    Hub.CreateToggle = wrapVisible(createToggle)
 
-    Hub.createToggle = createToggle
+    Hub.createToggle = Hub.CreateToggle
 
-    Hub.CreateLoopToggle = createLoopToggle
+    Hub.CreateLoopToggle = wrapVisible(createLoopToggle)
 
-    Hub.createLoopToggle = createLoopToggle
+    Hub.createLoopToggle = Hub.CreateLoopToggle
 
-    Hub.CreateSlider = createSlider
+    Hub.CreateSlider = wrapVisible(createSlider)
 
-    Hub.createSlider = createSlider
+    Hub.createSlider = Hub.CreateSlider
 
-    Hub.CreateDropdown = createDropdown
+    Hub.CreateDropdown = wrapVisible(createDropdown)
 
-    Hub.createDropdown = createDropdown
+    Hub.createDropdown = Hub.CreateDropdown
 
-    Hub.CreateMultiDropdown = createMultiDropdown
+    Hub.CreateMultiDropdown = wrapVisible(createMultiDropdown)
 
-    Hub.createMultiDropdown = createMultiDropdown
+    Hub.createMultiDropdown = Hub.CreateMultiDropdown
 
-    Hub.CreateButton = function(self, ...)
+    Hub.CreateButton = wrapVisible(function(self, ...)
 
         local a = { ... }
 
@@ -5505,17 +5541,17 @@ return function(opts)
         else
             return createButton(self, unpack(a))
         end
-    end
+    end)
 
     Hub.createButton = Hub.CreateButton
 
-    Hub.CreateTextBox = createTextBox
+    Hub.CreateTextBox = wrapVisible(createTextBox)
 
-    Hub.createTextBox = createTextBox
+    Hub.createTextBox = Hub.CreateTextBox
 
-    Hub.CreateInput = createTextBox
+    Hub.CreateInput = Hub.CreateTextBox
 
-    Hub.createInput = createTextBox
+    Hub.createInput = Hub.CreateTextBox
 
     Hub.CreateColorpicker = createColorPicker
 

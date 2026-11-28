@@ -876,7 +876,7 @@ local function collectSinglePage(pagePart)
 
     root.CFrame = targetCFrame
     root.AssemblyLinearVelocity = Vector3.zero
-    task.wait(0.2)
+    task.wait(0.05)
 
     local prompt = pagePart:FindFirstChildOfClass("ProximityPrompt")
     if prompt and not prompt.Enabled then
@@ -897,7 +897,7 @@ local function collectSinglePage(pagePart)
     local startWait = tick()
     local confirmed = false
 
-    while (tick() - startWait) < 2.0 do
+    while (tick() - startWait) < 1.2 do
         root.CFrame = targetCFrame
         root.AssemblyLinearVelocity = Vector3.zero
 
@@ -913,7 +913,7 @@ local function collectSinglePage(pagePart)
             end)
         end
 
-        task.wait(0.18)
+        task.wait(0.04)
 
         if pagePart:GetAttribute("Collected") == true or (prompt and not prompt.Enabled) or (pagePart:IsA("BasePart") and pagePart.Transparency >= 0.5) then
             confirmed = true
@@ -928,13 +928,13 @@ local function collectSinglePage(pagePart)
         cachedServerCollectedPages[name] = true
     end
 
-    task.wait(0.25)
+    task.wait(0.02)
     return confirmed or isPageAlreadyCollected(pagePart)
 end
 
 task.spawn(function()
     while _G.MEDVED_SESSION == currentScriptSession do
-        task.wait(0.2)
+        task.wait(0.02)
         if Config.AutoCollectPages then
             local char = LocalPlayer.Character
             local root = char and char:FindFirstChild("HumanoidRootPart")
@@ -947,7 +947,7 @@ task.spawn(function()
                 if #pages > 0 then
                     local targetPage = pages[1]
                     collectSinglePage(targetPage)
-                    task.wait(Config.FarmDelay)
+                    task.wait(0.02)
                 else
                     Hub.Notify("Pages", "All pages on map collected! (32/32)", 3)
                     if Config.AutoPrestigeOn32 then
@@ -2061,14 +2061,21 @@ local WEAPON_TIERS = {
 
 local function getToolDamage(tool)
     if not tool then return 0 end
+    local tierBonus = WEAPON_TIERS[tool.Name] or 0
     local cfg = tool:FindFirstChild("Config")
     if cfg then
         local dmgVal = cfg:FindFirstChild("Damage") or cfg:FindFirstChild("DPS")
         if dmgVal and dmgVal:IsA("ValueBase") and tonumber(dmgVal.Value) then
-            return tonumber(dmgVal.Value)
+            local dmg = tonumber(dmgVal.Value)
+            local bVal = cfg:FindFirstChild("BulletsPerShot") or cfg:FindFirstChild("Bullets") or cfg:FindFirstChild("NumBullets") or cfg:FindFirstChild("Pellets")
+            local pellets = (bVal and bVal:IsA("ValueBase") and tonumber(bVal.Value)) or 1
+            local frVal = cfg:FindFirstChild("FireRate") or cfg:FindFirstChild("CooldownTime")
+            local rate = (frVal and frVal:IsA("ValueBase") and tonumber(frVal.Value)) or 0.25
+            local dps = (dmg * math.max(1, pellets)) / math.max(0.04, rate)
+            return dps + (tierBonus * 2)
         end
     end
-    return WEAPON_TIERS[tool.Name] or 10
+    return tierBonus > 0 and (tierBonus * 10) or 10
 end
 
 local function isToolMatchingType(tool, weaponType)
@@ -2086,12 +2093,6 @@ end
 local function getBestTool(weaponType)
     local char = LocalPlayer.Character
     local backpack = LocalPlayer:FindFirstChild("Backpack")
-
-    -- 1. If player ALREADY has a matching weapon equipped in character, USE IT IMMEDIATELY!
-    local equipped = char and char:FindFirstChildOfClass("Tool")
-    if equipped and isToolMatchingType(equipped, weaponType) then
-        return equipped
-    end
 
     local candidates = {}
     local function checkTool(tool)
@@ -2120,12 +2121,6 @@ local function ensureBestWeaponEquipped(weaponType)
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not char or not hum or hum.Health <= 0 then return nil end
-
-    -- Check if already held in hand
-    local equipped = char:FindFirstChildOfClass("Tool")
-    if equipped and isToolMatchingType(equipped, weaponType) then
-        return equipped
-    end
 
     local bestTool = getBestTool(weaponType)
     if not bestTool then return nil end
@@ -4394,12 +4389,25 @@ local function getPlayableBearsList()
     return list
 end
 
+local bearOnlyUI = {}
+local weaponOnlyUI = {}
+local function updateMethodVisibility(method)
+    local isBear = (method == "Bear Attack")
+    for _, el in ipairs(bearOnlyUI) do
+        if el and el.SetVisible then el.SetVisible(isBear) end
+    end
+    for _, el in ipairs(weaponOnlyUI) do
+        if el and el.SetVisible then el.SetVisible(not isBear) end
+    end
+end
+
 Hub.CreateDropdown(farmTab, "Attack Method", {"Bear Attack", "Gun", "Melee"}, Config.FarmMethod, function(val)
     Config.FarmMethod = val
+    updateMethodVisibility(val)
     Hub.Notify("Bear Farm", "Method set to: " .. val, 2)
 end)
 
-Hub.CreateDropdown(farmTab, "Spawn as", getPlayableBearsList(), Config.SpawnAsBear, function(val)
+table.insert(bearOnlyUI, Hub.CreateDropdown(farmTab, "Spawn as", getPlayableBearsList(), Config.SpawnAsBear, function(val)
     Config.SpawnAsBear = val
     task.spawn(function()
         local RS = game:GetService("ReplicatedStorage")
@@ -4416,9 +4424,9 @@ Hub.CreateDropdown(farmTab, "Spawn as", getPlayableBearsList(), Config.SpawnAsBe
             end
         end
     end)
-end)
+end))
 
-Hub.CreateToggle(farmTab, "Auto Friendly Bear", Config.AutoFriendlyBear, function(val)
+table.insert(bearOnlyUI, Hub.CreateToggle(farmTab, "Auto Friendly Bear", Config.AutoFriendlyBear, function(val)
     Config.AutoFriendlyBear = val
     if val then
         local char = LocalPlayer.Character
@@ -4433,16 +4441,18 @@ Hub.CreateToggle(farmTab, "Auto Friendly Bear", Config.AutoFriendlyBear, functio
         end
     end
     Hub.Notify("Bear", val and "Auto Friendly Bear: ACTIVE" or "Auto Friendly Bear: OFF", 2)
-end)
+end))
 
-Hub.CreateToggle(farmTab, "Enable Farm Rage Mode", Config.RageMode, function(val)
+table.insert(bearOnlyUI, Hub.CreateToggle(farmTab, "Enable Farm Rage Mode", Config.RageMode, function(val)
     Config.RageMode = val
     Hub.Notify("Rage Mode", val and "Farm Rage Mode: ACTIVE (Overclocked DPS & Rapid Attacks)" or "Farm Rage Mode: OFF", 2)
-end)
+end))
 
-Hub.CreateSlider(farmTab, "Rage Mode Min Level", 1, 50, Config.RageModeMinLevel, "Lvl", function(val)
+table.insert(bearOnlyUI, Hub.CreateSlider(farmTab, "Rage Mode Min Level", 1, 50, Config.RageModeMinLevel, "Lvl", function(val)
     Config.RageModeMinLevel = val
-end)
+end))
+
+updateMethodVisibility(Config.FarmMethod)
 
 bearTypeDropdown = Hub.CreateMultiDropdown(farmTab, "Target Bears", getAvailableBearTypes(), {"All"}, function(dict, arr)
     Config.SelectedBears = dict
@@ -4700,6 +4710,9 @@ end)
 Hub.CreateButton(tpTab, "Main Base (Entrance)", function()
     safeTeleport(Vector3.new(52.0, -143.0, -25.0), "Main Base (Entrance)")
 end)
+Hub.CreateButton(tpTab, "Main Base (Outside Fences)", function()
+    safeTeleport(Vector3.new(52.0, -141.0, -236.0), "Main Base (Outside Fences)")
+end)
 
 Hub.CreateSection(tpTab, "Player Teleport")
 local playerMap = {}
@@ -4836,10 +4849,18 @@ local function getLiveBearList()
         })
     end
 
-    -- 1. Scan workspace.Bears (Standard NPC bears)
+    -- 1. Scan workspace.Bears, workspace.FriendlyBears & any Bear folders
     if bearsFolder then
         for _, b in ipairs(bearsFolder:GetChildren()) do
             processCandidate(b, false)
+        end
+    end
+    for _, folderName in ipairs({"FriendlyBears", "BossBears", "SpecialBears", "WildBears"}) do
+        local f = workspace:FindFirstChild(folderName)
+        if f then
+            for _, b in ipairs(f:GetChildren()) do
+                processCandidate(b, false)
+            end
         end
     end
 
@@ -5025,22 +5046,34 @@ Hub.CreateButton(tpTab, "Auto Unlock All Locations", function()
 
         Hub.Notify("Discovery", "Unlocking all map locations...", 2)
 
-        for _, poi in ipairs(poiFolder:GetChildren()) do
-            if poi:IsA("BasePart") and poi:GetAttribute("POI_DiscoverableRadius") then
-                totalPOIs = totalPOIs + 1
-                if not discovered[poi.Name] then
-                    silenceTelemetry()
-                    root.CFrame = poi.CFrame + Vector3.new(0, 3, 0)
-                    task.wait(0.18)
-                    local ok, res = pcall(function()
-                        return discRemote:InvokeServer(poi)
-                    end)
-                    if ok and res == true then
-                        unlockedCount = unlockedCount + 1
-                        discovered[poi.Name] = true
+        for pass = 1, 2 do
+            local waitTime = (pass == 1) and 0.22 or 0.45
+            for _, poi in ipairs(poiFolder:GetChildren()) do
+                if poi:IsA("BasePart") and poi:GetAttribute("POI_DiscoverableRadius") then
+                    if pass == 1 then totalPOIs = totalPOIs + 1 end
+                    if not discovered[poi.Name] then
+                        silenceTelemetry()
+                        root.CFrame = poi.CFrame + Vector3.new(0, 3, 0)
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        task.wait(waitTime)
+                        local ok, res = pcall(function()
+                            return discRemote:InvokeServer(poi)
+                        end)
+                        if ok and res == true then
+                            unlockedCount = unlockedCount + 1
+                            discovered[poi.Name] = true
+                        end
                     end
                 end
             end
+            pcall(function()
+                local list = reqRemote:InvokeServer()
+                if typeof(list) == "table" then
+                    for _, name in pairs(list) do
+                        discovered[name] = true
+                    end
+                end
+            end)
         end
 
         silenceTelemetry()
@@ -5137,97 +5170,10 @@ Hub.CreateButton(miscTab, "Check Prestige Cooldown", function()
     Hub.Notify("Prestige Status", status, 3.5)
 end)
 
-Hub.CreateToggle(miscTab, "Auto Prestige on 32 Pages", Config.AutoPrestigeOn32, function(val)
-    Config.AutoPrestigeOn32 = val
-    Hub.Notify("Misc", val and "Auto Prestige: ACTIVE" or "Auto Prestige: OFF", 2)
-end)
-
-Hub.CreateSection(miscTab, "Funny & Broken Glitches")
-
-local ghostInvisActive = false
-local ghostSavedHipHeight = nil
-local ghostInvisConn = nil
-Hub.CreateToggle(miscTab, "Ghost Seat Desync (Invisible Model)", false, function(val)
-    local char = LocalPlayer.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    ghostInvisActive = val
-
-    if ghostInvisConn then
-        ghostInvisConn:Disconnect()
-        ghostInvisConn = nil
-    end
-
-    if val then
-        if not char or not hum then return end
-        ghostSavedHipHeight = hum.HipHeight
-        hum.HipHeight = -6.5
-        ghostInvisConn = RunService.RenderStepped:Connect(function()
-            if not ghostInvisActive then return end
-            local c = LocalPlayer.Character
-            local h = c and c:FindFirstChildOfClass("Humanoid")
-            if h and h.HipHeight ~= -6.5 then
-                h.HipHeight = -6.5
-            end
-            if c then
-                for _, d in ipairs(c:GetDescendants()) do
-                    if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" then
-                        d.LocalTransparencyModifier = 0.65
-                    end
-                end
-            end
-        end)
-        Hub.Notify("Ghost Invis", "Underground Desync: ACTIVE (Model sunk below floor!)", 3)
-    else
-        if char and hum then
-            hum.HipHeight = ghostSavedHipHeight or 2.0
-            for _, d in ipairs(char:GetDescendants()) do
-                if d:IsA("BasePart") then
-                    d.LocalTransparencyModifier = 0
-                end
-            end
-        end
-        ghostSavedHipHeight = nil
-        Hub.Notify("Ghost Invis", "Underground Desync: OFF", 2)
-    end
-end)
-
-local spinbotActive = false
-local spinbotConn = nil
-Hub.CreateToggle(miscTab, "Tornado Spinbot", false, function(val)
-    spinbotActive = val
-    if val then
-        if spinbotConn then spinbotConn:Disconnect() end
-        spinbotConn = RunService.Heartbeat:Connect(function()
-            if not spinbotActive then return end
-            local char = LocalPlayer.Character
-            local root = char and char:FindFirstChild("HumanoidRootPart")
-            if root then
-                root.AssemblyAngularVelocity = Vector3.new(0, 120, 0)
-            end
-        end)
-        Hub.Notify("Fun", "Tornado Spinbot: ACTIVE 🌪️", 2)
-    else
-        if spinbotConn then spinbotConn:Disconnect(); spinbotConn = nil end
-        local char = LocalPlayer.Character
-        local root = char and char:FindFirstChild("HumanoidRootPart")
-        if root then
-            root.AssemblyAngularVelocity = Vector3.zero
-        end
-        Hub.Notify("Fun", "Tornado Spinbot: OFF", 2)
-    end
-end)
-
-
 Hub.CreateSection(miscTab, "Security & Doors Override")
 
 Hub.CreateButton(miscTab, "Unlock Bunker & All Security Doors", function()
     unlockAllDoorsAndBunker()
-end)
-
-Hub.CreateToggle(miscTab, "Auto Unlock All Doors", Config.AutoUnlockDoors, function(val)
-    Config.AutoUnlockDoors = val
-    if val then unlockAllDoorsAndBunker() end
-    Hub.Notify("Misc", val and "Auto Unlock Doors: ACTIVE" or "Auto Unlock Doors: OFF", 2)
 end)
 
 Hub.CreateSection(miscTab, "Character & Combat Recovery")
