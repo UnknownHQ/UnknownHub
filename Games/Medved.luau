@@ -1859,11 +1859,8 @@ local function shootTargetBear(tool, bear, bearPart)
     local isShotgun = tool.Name:lower():find("shotgun") ~= nil
     local numBullets = 1
     local bVal = cfg and (cfg:FindFirstChild("BulletsPerShot") or cfg:FindFirstChild("Bullets") or cfg:FindFirstChild("NumBullets") or cfg:FindFirstChild("Pellets") or cfg:FindFirstChild("ShotCount"))
-        if bVal and bVal:IsA("ValueBase") then
-            numBullets = math.max(1, tonumber(bVal.Value) or 1)
-        elseif isShotgun then
-            numBullets = 8
-        end
+    if bVal and bVal:IsA("ValueBase") then
+        numBullets = math.max(1, tonumber(bVal.Value) or 1)
     elseif isShotgun then
         numBullets = 8
     end
