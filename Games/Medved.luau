@@ -1532,7 +1532,10 @@ local function getLoadedAmmoFromGUI(tool)
     end
 
     local maxClip = getToolMaxClip(tool)
-    if currentGunAmmo[tool] == nil then
+    local attrAmmo = tool:GetAttribute("Ammo") or tool:GetAttribute("Mag") or tool:GetAttribute("Clip")
+    if type(attrAmmo) == "number" then
+        currentGunAmmo[tool] = attrAmmo
+    elseif currentGunAmmo[tool] == nil then
         currentGunAmmo[tool] = maxClip
     end
 
@@ -1675,31 +1678,36 @@ end
 
 local function getToolFireRate(tool)
     if not tool then return 0.20 end
-    if Config.RapidFire then
-        return 0.04 -- Overclocked Rapid Fire for all weapons
-    end
     local toolName = tool.Name:lower()
+    local cfg = tool:FindFirstChild("Config")
+    local fr = cfg and cfg:FindFirstChild("FireRate")
+    local cfgRate = (fr and fr:IsA("ValueBase") and tonumber(fr.Value)) or nil
+    if Config.RapidFire then
+        if toolName:find("minigun") or (cfg and cfg:FindFirstChild("SpinUp")) then
+            return 0.05
+        end
+        if cfgRate then
+            return math.max(0.06, cfgRate * 0.72)
+        end
+        return 0.08
+    end
     if toolName:find("minigun") then
         return 0.06 -- Ultra-rapid fire for Basic & Golden Miniguns
     end
     local isShotgun = toolName:find("shotgun") ~= nil
     if isShotgun then
-        local cfg = tool:FindFirstChild("Config")
-        local fr = cfg and cfg:FindFirstChild("FireRate")
-        local val = fr and fr:IsA("ValueBase") and tonumber(fr.Value)
-        return math.max(val or 0.70, 0.65) -- Authentic shotgun pump action cycle time
+        return math.max(cfgRate or 0.70, 0.65) -- Authentic shotgun pump action cycle time
     end
-    local cfg = tool:FindFirstChild("Config")
-    local fr = cfg and cfg:FindFirstChild("FireRate")
-    if fr and fr:IsA("ValueBase") then
-        local rate = tonumber(fr.Value) or 0.18
+    if cfgRate then
         if cfg:FindFirstChild("SpinUp") then
-            return math.max(0.05, rate)
+            return math.max(0.05, cfgRate)
         end
-        return math.max(0.12, rate)
+        return math.max(0.12, cfgRate)
     end
     return 0.18
 end
+
+local gunStallTracker = {} -- [bear] = { lastHp = number, lastDrop = tick(), shots = 0 }
 
 -- Server-Authoritative Shooting Dispatcher (Prevents 0-Damage Soft-Locks & Ghost Shots)
 local function shootTargetBear(tool, bear, bearPart)
@@ -1757,10 +1765,29 @@ local function shootTargetBear(tool, bear, bearPart)
     if not targetPart then return end
     local hitPos = targetPart.Position
 
-    -- Check if target is alive
+    -- Check if target is alive + Gun HP-Stall Watchdog (auto-resyncs if server stops registering hits)
     local bearHum = bear:FindFirstChildOfClass("Humanoid")
     if bearHum and bearHum.Health <= 0 then
+        gunStallTracker[bear] = nil
         return
+    end
+    if bearHum then
+        local st = gunStallTracker[bear]
+        if not st or bearHum.Health < st.lastHp - 0.01 then
+            gunStallTracker[bear] = { lastHp = bearHum.Health, lastDrop = now, shots = 0 }
+        else
+            st.shots = st.shots + 1
+            if st.shots >= 6 and (now - st.lastDrop) >= 1.4 then
+                -- Server ammo/reload/spin desync detected: force clean resync & reload!
+                gunStallTracker[bear] = { lastHp = bearHum.Health, lastDrop = now, shots = 0 }
+                stopMinigunSpin(tool)
+                currentGunAmmo[tool] = 0
+                isReloading = false
+                reloadEndTime = 0
+                triggerGunReload(tool)
+                return
+            end
+        end
     end
 
     ensureBearQueryable(bear)
@@ -2674,9 +2701,9 @@ flightHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
                     end
 
                     targetPos = bRoot.Position - (flatLook * curStandoff) + Vector3.new(0, activeElevation, 0)
-                    -- Dynamic Velocity Feedforward: 85ms predictive lead glued to running bears (prevents escaping hit cone)
+                    -- Dynamic Velocity Feedforward: 95ms predictive lead glued behind running bears
                     if flatVel.Magnitude > 0.5 then
-                        targetPos = targetPos + (flatVel * 0.085)
+                        targetPos = targetPos + (flatVel * 0.095)
                     end
 
                     local aimPart = activeFlightOffset.targetHitPart or bRoot
@@ -3132,7 +3159,7 @@ task.spawn(function()
             end
         end
         playerLegHang = math.clamp(root.Position.Y - charMinY, 1.8, 5.5)
-        local hangOffset = math.max(0, playerLegHang - 1.8)
+        local hangOffset = math.clamp(playerLegHang - 1.8, 0, 1.8)
 
         -- Reactive Damage Elevation Reflex: If hit, immediately elevate +2 studs
         if lastObservedHealth and hum.Health < lastObservedHealth then
@@ -3298,14 +3325,15 @@ task.spawn(function()
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
             aimPos = targetHitPart.Position + Vector3.new(0, 0.4, 0)
         elseif Config.FarmMethod == "Gun" then
-            standoff = math.max(16.0, myRadius + 12.0)
-            elevation = 12.0
+            -- Keep clear direct line-of-sight without flying above roofs/ceilings
+            standoff = math.max(9.5, myRadius + 6.5)
+            elevation = (isGrinderBear or isBallBear) and 10.5 or 4.8
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
-            aimPos = targetHitPart.Position + Vector3.new(0, 0.4, 0)
+            aimPos = targetHitPart.Position + Vector3.new(0, 0.25, 0)
         elseif Config.FarmMethod == "Bear Attack" then
-            -- Dorsal overhead blindspot: safe above bear's ground swipe/bite arc while aiming straight into crown/head
-            standoff = 1.8
-            elevation = math.max(elevation or 5.4, 7.0) + (damageElevationBoost or 0)
+            -- Keep per-bear calibrated dorsal blindspot (never force 7.0+ out of melee reach) + safe +0.4 clearance
+            standoff = math.clamp(standoff or 2.0, 1.5, 3.6)
+            elevation = (elevation or 4.6) + 0.4 + math.min(damageElevationBoost or 0, 1.6)
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
             aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 0.4, 0))
             if isBallBear then
@@ -3523,7 +3551,7 @@ task.spawn(function()
                         bearAbility:FireServer("Use", "Default", currentAimPos)
                     end)
                     local sTime = workspace:GetServerTimeNow()
-                    local cdFloor = isRageActive and 0.005 or (isHypersonic and 0.03 or (myBearName:find("boo") and 0.14 or 0.22))
+                    local cdFloor = isRageActive and 0.005 or (isHypersonic and 0.03 or (myBearName:find("boo") and 0.08 or 0.12))
                     abilityCooldowns["Default"] = math.max(abilityCooldowns["Default"] or 0, sTime + cdFloor)
                 end
 
