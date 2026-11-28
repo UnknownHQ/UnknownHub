@@ -3409,9 +3409,9 @@ task.spawn(function()
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
             aimPos = targetHitPart.Position + Vector3.new(0, 0.4, 0)
         elseif Config.FarmMethod == "Gun" then
-            -- Safe height above Medved/Grizzly/BurrowingBear/PsychoBear/GrinderBear weapons + real-time Den/Wall LOS check
-            standoff = isGrinderBear and 14.0 or (isBurrowingBear and 18.0 or (isPsychoBear and 15.0 or math.max(12.5, myRadius + 8.5)))
-            elevation = isGrinderBear and 24.5 or ((isBallBear or isWallBear or isBurrowingBear or isPsychoBear) and 12.5 or 8.2)
+            -- Safe height above Medved/Grizzly/BurrowingBear/PsychoBear/GrinderBear/WallBear weapons + real-time Den/Wall LOS check
+            standoff = isGrinderBear and 14.0 or (isBurrowingBear and 18.0 or (isWallBear and 16.0 or (isPsychoBear and 15.0 or math.max(12.5, myRadius + 8.5))))
+            elevation = isGrinderBear and 24.5 or (isWallBear and 18.5 or ((isBallBear or isBurrowingBear or isPsychoBear) and 12.5 or 8.2))
             aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 0.4, 0))
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
 
