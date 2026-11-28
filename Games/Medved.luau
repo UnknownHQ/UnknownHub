@@ -3264,6 +3264,7 @@ task.spawn(function()
         local isThinBear = bName:find("thin") ~= nil
         local isGrinderBear = bName:find("grinder") ~= nil or bName:find("robo") ~= nil or sz.Y > 25.0
         local isWallBear = bName:find("wall") ~= nil
+        local isPsychoBear = bName:find("psycho") ~= nil
         local isBurrowingBear = bName:find("burrow") ~= nil
         local isRangedBear = bName:find("ranged") ~= nil or bName:find("spike") ~= nil
         local isBooBoo = (bName:find("boo") ~= nil) and not isBallBear
@@ -3299,6 +3300,12 @@ task.spawn(function()
             standoff = 4.0
             elevation = 9.8 + (damageElevationBoost or 0)
             targetHitPart = bear:FindFirstChild("Hitbox_Head") or bear:FindFirstChild("Hitbox_Chest") or bearRoot
+        elseif isPsychoBear then
+            -- PSYCHO BEAR: Forward 100deg Hook (125 studs), Cleaver, Grab & Ground Slam (55 studs).
+            -- Hover high behind its rear spine so forward cone & ground slam never hit you!
+            standoff = 3.2
+            elevation = 8.6 + (damageElevationBoost or 0)
+            targetHitPart = bear:FindFirstChild("Hitbox_Head") or bear:FindFirstChild("Head") or bear:FindFirstChild("Hitbox_Chest") or bearRoot
         elseif isTallBear then
             -- TALL BEAR: 19.5 studs tall! Ground slam strikes Y <= 8; stay high at 7.5 elevation
             standoff = 3.6
@@ -3405,9 +3412,9 @@ task.spawn(function()
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
             aimPos = targetHitPart.Position + Vector3.new(0, 0.4, 0)
         elseif Config.FarmMethod == "Gun" then
-            -- Safe height above Medved/Grizzly/BurrowingBear swipes & eruptions + real-time Den/Wall LOS check
-            standoff = isBurrowingBear and 18.0 or math.max(12.5, myRadius + 8.5)
-            elevation = (isGrinderBear or isBallBear or isWallBear or isBurrowingBear) and 12.5 or 8.2
+            -- Safe height above Medved/Grizzly/BurrowingBear/PsychoBear swipes, slams & eruptions + real-time Den/Wall LOS check
+            standoff = isBurrowingBear and 18.0 or (isPsychoBear and 15.0 or math.max(12.5, myRadius + 8.5))
+            elevation = (isGrinderBear or isBallBear or isWallBear or isBurrowingBear or isPsychoBear) and 12.5 or 8.2
             aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 0.4, 0))
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
 
