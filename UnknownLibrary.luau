@@ -2940,31 +2940,35 @@ return function(opts)
         label.Parent = card
 
         card.MouseEnter:Connect(function()
-
             if isGold then
-                tween(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {BackgroundColor3 = Color3.fromRGB(255, 225, 45)})
+                tween(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {BackgroundTransparency = 0.12})
             else
                 tween(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {BackgroundColor3 = DEFAULT_THEME.CardHover})
             end
         end)
 
         card.MouseLeave:Connect(function()
-
             if isGold then
-                tween(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {BackgroundColor3 = DEFAULT_THEME.GoldBottom})
+                tween(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {BackgroundTransparency = 0})
             else
                 tween(card, TweenInfo.new(0.12, Enum.EasingStyle.Quad), {BackgroundColor3 = DEFAULT_THEME.Card})
             end
         end)
 
         card.MouseButton1Down:Connect(function()
-
-            tween(card, TweenInfo.new(0.06, Enum.EasingStyle.Quad), {Position = card.Position + UDim2.new(0, 0, 0, 2)})
+            if isGold then
+                tween(card, TweenInfo.new(0.06, Enum.EasingStyle.Quad), {BackgroundTransparency = 0.24})
+            else
+                tween(card, TweenInfo.new(0.06, Enum.EasingStyle.Quad), {BackgroundColor3 = DEFAULT_THEME.CardActive or DEFAULT_THEME.CardHover})
+            end
         end)
 
         card.MouseButton1Up:Connect(function()
-
-            tween(card, TweenInfo.new(0.08, Enum.EasingStyle.Quad), {Position = card.Position - UDim2.new(0, 0, 0, 2)})
+            if isGold then
+                tween(card, TweenInfo.new(0.08, Enum.EasingStyle.Quad), {BackgroundTransparency = 0.08})
+            else
+                tween(card, TweenInfo.new(0.08, Enum.EasingStyle.Quad), {BackgroundColor3 = DEFAULT_THEME.CardHover})
+            end
         end)
 
         card.MouseButton1Click:Connect(function()
@@ -5992,7 +5996,7 @@ return function(opts)
     local function ensureSettingsTab()
 
         if settingsPage then return end
-        settingsPage = createTab("Settings", { Icon = "Settings", Size = 12 })
+        settingsPage = createTab("Settings", { Icon = "*", Size = 14 })
 
         -- Section 1: Theme & Appearance (Clean, Organized)
         createSection(settingsPage, "Appearance & Theme")
