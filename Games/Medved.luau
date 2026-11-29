@@ -186,6 +186,12 @@ local Config = {
     GunAura = false,
     GunAuraRange = 90,
     PriorityBears = { ["GrinderBear"] = true, ["Grinder"] = true },
+    PriorityOrder = { "GrinderBear", "PsychoBear", "WallBear" },
+    IgnoredBears = {},
+    AutoHeal = false,
+    AutoHealThreshold = 45,
+    AutoLoadout = false,
+    ShowStatsHUD = false,
 
     -- Movement & Stamina
     InfiniteStamina = false,
@@ -1298,6 +1304,19 @@ local function isBearTargetable(b)
     local cf, sz = b:GetBoundingBox()
     if sz.Magnitude <= 3 then
         return false
+    end
+
+    -- 4. Ignore List Check
+    if Config.IgnoredBears and type(Config.IgnoredBears) == "table" then
+        local bNorm = normalizeBearName(b.Name)
+        for k, v in pairs(Config.IgnoredBears) do
+            if v == true then
+                local kNorm = normalizeBearName(k)
+                if kNorm ~= "" and (b.Name == k or bNorm == kNorm or bNorm:find(kNorm, 1, true) or kNorm:find(bNorm, 1, true)) then
+                    return false
+                end
+            end
+        end
     end
 
     return true
@@ -2505,39 +2524,57 @@ local function getFarmBearTarget()
         return nil, nil
     end
 
-    local function isPriorityBear(bear)
-        if not bear or not bear.Parent then return false end
+    local function getBearPriorityRank(bear)
+        if not bear or not bear.Parent then return nil end
         local bName = bear.Name:lower()
-        if Config.PriorityBears and type(Config.PriorityBears) == "table" then
-            if Config.PriorityBears[bear.Name] == true or Config.PriorityBears["All"] == true then
-                return true
-            end
-            for pName, isEnabled in pairs(Config.PriorityBears) do
-                if isEnabled and (bName:find(pName:lower()) or pName:lower():find(bName)) then
-                    return true
+        local bNorm = normalizeBearName(bear.Name)
+
+        -- Ordered Priority List (#1 -> #2 -> #3 ...)
+        if Config.PriorityOrder and type(Config.PriorityOrder) == "table" and #Config.PriorityOrder > 0 then
+            for idx, pName in ipairs(Config.PriorityOrder) do
+                local pLow = tostring(pName):lower()
+                local pNorm = normalizeBearName(pName)
+                if pLow ~= "" and (bName == pLow or bNorm == pNorm or bName:find(pLow, 1, true) or bNorm:find(pNorm, 1, true)) then
+                    return idx
                 end
             end
         end
-        return bName:find("grinder") ~= nil
+
+        -- Legacy PriorityBears MultiDropdown fallback
+        if Config.PriorityBears and type(Config.PriorityBears) == "table" then
+            if Config.PriorityBears[bear.Name] == true or Config.PriorityBears["All"] == true then
+                return 999
+            end
+            for pName, isEnabled in pairs(Config.PriorityBears) do
+                if isEnabled and (bName:find(pName:lower(), 1, true) or pName:lower():find(bName, 1, true)) then
+                    return 999
+                end
+            end
+        end
+        return nil
     end
 
-    -- PRIORITY PIPELINE: If any priority bear (e.g. Grinder Bear) exists, kill it FIRST!
+    -- ORDERED PRIORITY PIPELINE: Hunt #1 first, then #2, then #3...
     local bestPriorityBear = nil
+    local bestPriorityRank = math.huge
     local bestPriorityDist = math.huge
     for _, bear in ipairs(wsBears:GetChildren()) do
-        if isBearTargetable(bear) and isPriorityBear(bear) then
-            local bearHum = bear:FindFirstChildOfClass("Humanoid")
-            if bearHum and bearHum.Health > 0 then
-                local bearRoot = bear:FindFirstChild("HumanoidRootPart") or bear.PrimaryPart or bear:FindFirstChildWhichIsA("BasePart")
-                if bearRoot then
-                    -- Ghost Cloak: Skip bears near other players (ONLY in Stealth Farm mode)
-                    if Config.StealthFarm and Config.StealthPlayerCheck and isAnyOtherPlayerNear(bearRoot.Position, Config.StealthSafeRadius) then
-                        continue
-                    end
-                    local dist = (bearRoot.Position - root.Position).Magnitude
-                    if dist < bestPriorityDist then
-                        bestPriorityDist = dist
-                        bestPriorityBear = bear
+        if isBearTargetable(bear) then
+            local rank = getBearPriorityRank(bear)
+            if rank then
+                local bearHum = bear:FindFirstChildOfClass("Humanoid")
+                if bearHum and bearHum.Health > 0 then
+                    local bearRoot = bear:FindFirstChild("HumanoidRootPart") or bear.PrimaryPart or bear:FindFirstChildWhichIsA("BasePart")
+                    if bearRoot then
+                        if Config.StealthFarm and Config.StealthPlayerCheck and isAnyOtherPlayerNear(bearRoot.Position, Config.StealthSafeRadius) then
+                            continue
+                        end
+                        local dist = (bearRoot.Position - root.Position).Magnitude
+                        if rank < bestPriorityRank or (rank == bestPriorityRank and dist < bestPriorityDist) then
+                            bestPriorityRank = rank
+                            bestPriorityDist = dist
+                            bestPriorityBear = bear
+                        end
                     end
                 end
             end
@@ -4530,10 +4567,176 @@ bearTypeDropdown = Hub.CreateMultiDropdown(farmTab, "Target Bears", getAvailable
     Hub.Notify("Bear Farm", "Targeting: " .. desc, 2)
 end)
 
-priorityBearDropdown = Hub.CreateMultiDropdown(farmTab, "Priority Bears (Kill First)", getAvailableBearTypes(), {"GrinderBear"}, function(dict, arr)
-    Config.PriorityBears = dict
-    local desc = dict["All"] and "All Bears" or (#arr > 0 and table.concat(arr, ", ") or "None")
-    Hub.Notify("Bear Farm", "Priority Targets: " .. desc, 2)
+priorityBearDropdown = Hub.CreatePriorityList(farmTab, "Priority Order (1st, 2nd, 3rd...)", table.concat(Config.PriorityOrder or {}, ", "), function(orderedList)
+    Config.PriorityOrder = orderedList
+    local d = {}
+    for _, n in ipairs(orderedList) do d[n] = true end
+    Config.PriorityBears = d
+    Hub.Notify("Bear Farm", #orderedList > 0 and ("Priority: " .. table.concat(orderedList, " > ")) or "Priority: Closest First", 2)
+end)
+
+Hub.CreateMultiDropdown(farmTab, "Ignore Bears (Skip Forever)", getAvailableBearTypes(), {}, function(dict, arr)
+    Config.IgnoredBears = dict
+    Hub.Notify("Bear Farm", #arr > 0 and ("Ignoring " .. #arr .. " bear type(s)") or "Ignoring: None", 2)
+end)
+
+Hub.CreateToggle(farmTab, "Auto-Heal Failsafe", Config.AutoHeal, function(val)
+    Config.AutoHeal = val
+    Hub.Notify("Auto-Heal", val and "Auto-Heal Failsafe: ON" or "Auto-Heal Failsafe: OFF", 2)
+end)
+
+Hub.CreateSlider(farmTab, "Auto-Heal Threshold (%)", 15, 85, Config.AutoHealThreshold or 45, "%", function(val)
+    Config.AutoHealThreshold = val
+end)
+
+Hub.CreateToggle(farmTab, "Auto-Loadout (Re-equip Best Weapon)", Config.AutoLoadout, function(val)
+    Config.AutoLoadout = val
+    if val then
+        pcall(ensureBestWeaponEquipped)
+    end
+    Hub.Notify("Loadout", val and "Auto-Loadout: ON" or "Auto-Loadout: OFF", 2)
+end)
+
+-- Live AFK Stats HUD
+local afkStatsHud = Hub.CreateFloatingHUD and Hub.CreateFloatingHUD({
+    Title = "AFK FARM STATS",
+    DefaultVisible = Config.ShowStatsHUD == true,
+    Position = UDim2.new(0, 20, 0, 170)
+}) or nil
+
+local hudKillsRow, hudCashRow, hudTimeRow, hudTargetRow
+if afkStatsHud then
+    hudKillsRow = afkStatsHud:AddRow("Kills", "0 (0/hr)")
+    hudCashRow = afkStatsHud:AddRow("Cash", "$0 ($0/hr)")
+    hudTimeRow = afkStatsHud:AddRow("Uptime", "00:00:00")
+    hudTargetRow = afkStatsHud:AddRow("Target", "Idle")
+end
+
+Hub.CreateToggle(farmTab, "Live AFK Stats HUD", Config.ShowStatsHUD, function(val)
+    Config.ShowStatsHUD = val
+    if afkStatsHud then
+        afkStatsHud:SetVisible(val)
+    end
+    Hub.Notify("Stats HUD", val and "AFK Stats HUD: SHOWN" or "AFK Stats HUD: HIDDEN", 2)
+end)
+
+-- Background Workers: Auto-Heal, Auto-Loadout, and Live AFK Stats HUD
+local hudStartTime = tick()
+local hudStartKills, hudStartCash = nil, nil
+local lastAutoHealTime = 0
+
+local function readLiveStatNum(kind)
+    local ls = LocalPlayer:FindFirstChild("leaderstats")
+    if ls then
+        for _, child in ipairs(ls:GetChildren()) do
+            if child:IsA("IntValue") or child:IsA("NumberValue") then
+                local ln = child.Name:lower()
+                if kind == "kills" and (ln:find("kill") or ln:find("bear")) then
+                    return child.Value
+                elseif kind == "cash" and (ln:find("cash") or ln:find("money") or ln:find("coin")) then
+                    return child.Value
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function findHealTool()
+    local char = LocalPlayer.Character
+    local bp = LocalPlayer:FindFirstChild("Backpack")
+    local priority = {"medkit", "bandage", "honey", "apple", "cola", "heal"}
+    for _, key in ipairs(priority) do
+        if char then
+            for _, t in ipairs(char:GetChildren()) do
+                if t:IsA("Tool") and t.Name:lower():find(key, 1, true) then return t end
+            end
+        end
+        if bp then
+            for _, t in ipairs(bp:GetChildren()) do
+                if t:IsA("Tool") and t.Name:lower():find(key, 1, true) then return t end
+            end
+        end
+    end
+    return nil
+end
+
+LocalPlayer.CharacterAdded:Connect(function()
+    if Config.AutoLoadout and _G.MEDVED_SESSION == currentScriptSession then
+        task.delay(0.8, function()
+            if Config.AutoLoadout and _G.MEDVED_SESSION == currentScriptSession then
+                pcall(ensureBestWeaponEquipped)
+            end
+        end)
+    end
+end)
+
+task.spawn(function()
+    while _G.MEDVED_SESSION == currentScriptSession do
+        task.wait(0.5)
+        if Config.AutoHeal then
+            local char = LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum and hum.Health > 0 and hum.MaxHealth > 0 then
+                local pct = (hum.Health / hum.MaxHealth) * 100
+                if pct <= (Config.AutoHealThreshold or 45) and (tick() - lastAutoHealTime) >= 4.0 then
+                    local hTool = findHealTool()
+                    if hTool then
+                        lastAutoHealTime = tick()
+                        pcall(function()
+                            if hTool.Parent ~= char then hum:EquipTool(hTool) task.wait(0.1) end
+                            hTool:Activate()
+                            if hTool.Name:lower():find("medkit") then
+                                local se = ReplicatedStorage:FindFirstChild("SharedEvents")
+                                local wr = se and se:FindFirstChild("World")
+                                local mr = wr and wr:FindFirstChild("MedkitRemote")
+                                if mr then mr:FireServer() end
+                            end
+                        end)
+                    end
+                end
+            end
+        end
+
+        if Config.AutoLoadout and not Config.AutoFarmBears then
+            local char = LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if char and hum and hum.Health > 0 and not char:FindFirstChildOfClass("Tool") then
+                pcall(ensureBestWeaponEquipped)
+            end
+        end
+
+        if Config.ShowStatsHUD and afkStatsHud then
+            local elapsed = math.max(1, tick() - hudStartTime)
+            local hrs = elapsed / 3600
+            local kNow = readLiveStatNum("kills")
+            local cNow = readLiveStatNum("cash")
+            if kNow and not hudStartKills then hudStartKills = kNow end
+            if cNow and not hudStartCash then hudStartCash = cNow end
+
+            local kDiff = (kNow and hudStartKills) and math.max(0, kNow - hudStartKills) or 0
+            local cDiff = (cNow and hudStartCash) and math.max(0, cNow - hudStartCash) or 0
+            if hudKillsRow then
+                hudKillsRow:SetValue(string.format("%d (%d/hr)", kDiff, math.floor(kDiff / hrs)))
+            end
+            if hudCashRow then
+                hudCashRow:SetValue(string.format("$%d ($%d/hr)", cDiff, math.floor(cDiff / hrs)))
+            end
+            if hudTimeRow then
+                local s = math.floor(elapsed)
+                hudTimeRow:SetValue(string.format("%02d:%02d:%02d", math.floor(s/3600), math.floor((s%3600)/60), s%60))
+            end
+            if hudTargetRow then
+                local tgt = activeFlightBear and activeFlightBear.Parent and activeFlightBear or lockedFarmTarget
+                if tgt and tgt.Parent then
+                    local th = tgt:FindFirstChildOfClass("Humanoid")
+                    hudTargetRow:SetValue(string.format("%s (%d)", tgt.Name, th and math.floor(th.Health) or 0))
+                else
+                    hudTargetRow:SetValue(Config.AutoFarmBears and "Searching..." or "Idle")
+                end
+            end
+        end
+    end
 end)
 
 Hub.CreateToggle(farmTab, "Safe Zone Retreat", Config.SafeZoneLowHP, function(val)

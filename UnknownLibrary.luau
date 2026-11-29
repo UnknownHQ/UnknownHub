@@ -5717,6 +5717,183 @@ return function(opts)
 
     Hub.createInput = Hub.CreateTextBox
 
+    local createPriorityList = function(parent, titleText, defaultText, callback)
+        parent = resolveContainer(parent)
+        local cb = type(callback) == "function" and callback or function() end
+        local curText = tostring(defaultText or "")
+
+        local card = Instance.new("Frame")
+        card.Name = "PriorityListCard_" .. tostring(titleText)
+        card.AutomaticSize = Enum.AutomaticSize.Y
+        card.Size = UDim2.new(1, 0, 0, 74)
+        card.BackgroundColor3 = DEFAULT_THEME.Card
+        card.BorderSizePixel = 0
+        card.Parent = parent
+        applyCorner(card, 8)
+        applyCardGradient(card)
+        local cardStroke = applyStroke(card, DEFAULT_THEME.Stroke, 1, 0.25)
+
+        local pad = Instance.new("UIPadding")
+        pad.PaddingTop = UDim.new(0, 8)
+        pad.PaddingBottom = UDim.new(0, 8)
+        pad.PaddingLeft = UDim.new(0, 12)
+        pad.PaddingRight = UDim.new(0, 12)
+        pad.Parent = card
+
+        local vLayout = Instance.new("UIListLayout")
+        vLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        vLayout.Padding = UDim.new(0, 6)
+        vLayout.Parent = card
+
+        local headerLbl = Instance.new("TextLabel")
+        headerLbl.LayoutOrder = 1
+        headerLbl.Size = UDim2.new(1, 0, 0, 16)
+        headerLbl.BackgroundTransparency = 1
+        headerLbl.Font = Enum.Font.GothamBold
+        headerLbl.Text = tostring(titleText or "Priority Order (1st, 2nd, 3rd...)")
+        headerLbl.TextColor3 = DEFAULT_THEME.TextPrimary
+        headerLbl.TextSize = 12
+        headerLbl.TextXAlignment = Enum.TextXAlignment.Left
+        headerLbl.Parent = card
+
+        local box = Instance.new("TextBox")
+        box.LayoutOrder = 2
+        box.Size = UDim2.new(1, 0, 0, 28)
+        box.BackgroundColor3 = Color3.fromRGB(16, 19, 27)
+        box.BorderSizePixel = 0
+        box.Font = Enum.Font.GothamMedium
+        box.PlaceholderText = "Type order separated by commas: GrinderBear, PsychoBear, WallBear"
+        box.PlaceholderColor3 = DEFAULT_THEME.TextDim
+        box.Text = curText
+        box.TextColor3 = DEFAULT_THEME.TextPrimary
+        box.TextSize = 11
+        box.ClearTextOnFocus = false
+        box.TextXAlignment = Enum.TextXAlignment.Left
+        box.Parent = card
+        applyCorner(box, 6)
+        local boxStroke = applyStroke(box, DEFAULT_THEME.Stroke, 1, 0.25)
+
+        local boxPad = Instance.new("UIPadding")
+        boxPad.PaddingLeft = UDim.new(0, 8)
+        boxPad.PaddingRight = UDim.new(0, 8)
+        boxPad.Parent = box
+
+        local chipsWrap = Instance.new("Frame")
+        chipsWrap.LayoutOrder = 3
+        chipsWrap.AutomaticSize = Enum.AutomaticSize.Y
+        chipsWrap.Size = UDim2.new(1, 0, 0, 20)
+        chipsWrap.BackgroundTransparency = 1
+        chipsWrap.Parent = card
+
+        local chipsLayout = Instance.new("UIListLayout")
+        chipsLayout.FillDirection = Enum.FillDirection.Horizontal
+        chipsLayout.Wraps = true
+        chipsLayout.Padding = UDim.new(0, 5)
+        chipsLayout.Parent = chipsWrap
+
+        local function parseOrderList(txt)
+            local list = {}
+            for part in tostring(txt or ""):gmatch("[^,]+") do
+                local trimmed = part:match("^%s*(.-)%s*$")
+                if trimmed and trimmed ~= "" then
+                    table.insert(list, trimmed)
+                end
+            end
+            return list
+        end
+
+        local function rebuildChips(txt)
+            for _, ch in ipairs(chipsWrap:GetChildren()) do
+                if ch:IsA("Frame") or ch:IsA("TextLabel") then
+                    ch:Destroy()
+                end
+            end
+            local list = parseOrderList(txt)
+            if #list == 0 then
+                local emptyLbl = Instance.new("TextLabel")
+                emptyLbl.Size = UDim2.new(1, 0, 0, 18)
+                emptyLbl.BackgroundTransparency = 1
+                emptyLbl.Font = Enum.Font.Gotham
+                emptyLbl.Text = "No priority set (closest target first)"
+                emptyLbl.TextColor3 = DEFAULT_THEME.TextDim
+                emptyLbl.TextSize = 11
+                emptyLbl.TextXAlignment = Enum.TextXAlignment.Left
+                emptyLbl.Parent = chipsWrap
+                return list
+            end
+            for idx, name in ipairs(list) do
+                local chip = Instance.new("Frame")
+                chip.AutomaticSize = Enum.AutomaticSize.X
+                chip.Size = UDim2.new(0, 0, 0, 20)
+                chip.BackgroundColor3 = primaryTheme:Lerp(Color3.fromRGB(16, 19, 27), 0.72)
+                chip.BorderSizePixel = 0
+                chip.Parent = chipsWrap
+                applyCorner(chip, 5)
+                applyStroke(chip, primaryTheme, 1, 0.35)
+
+                local cPad = Instance.new("UIPadding")
+                cPad.PaddingLeft = UDim.new(0, 6)
+                cPad.PaddingRight = UDim.new(0, 6)
+                cPad.Parent = chip
+
+                local cLbl = Instance.new("TextLabel")
+                cLbl.AutomaticSize = Enum.AutomaticSize.X
+                cLbl.Size = UDim2.new(0, 0, 1, 0)
+                cLbl.BackgroundTransparency = 1
+                cLbl.Font = Enum.Font.GothamBold
+                cLbl.Text = string.format("#%d %s", idx, name)
+                cLbl.TextColor3 = Color3.fromRGB(238, 244, 255)
+                cLbl.TextSize = 10
+                cLbl.Parent = chip
+            end
+            return list
+        end
+
+        rebuildChips(curText)
+
+        registerThemeUpdater(function(c)
+            if box:IsFocused() then boxStroke.Color = c end
+            rebuildChips(box.Text)
+        end)
+
+        box.Focused:Connect(function()
+            boxStroke.Color = primaryTheme
+            cardStroke.Color = primaryTheme
+        end)
+
+        box.FocusLost:Connect(function()
+            boxStroke.Color = DEFAULT_THEME.Stroke
+            cardStroke.Color = DEFAULT_THEME.Stroke
+            curText = box.Text
+            local list = rebuildChips(curText)
+            pcall(cb, list, curText)
+        end)
+
+        table.insert(registeredElements, { Card = card, Title = tostring(titleText), Type = "PriorityList" })
+
+        local obj = {}
+        obj.Set = function(_, val)
+            if type(val) == "table" then
+                curText = table.concat(val, ", ")
+            else
+                curText = tostring(val or "")
+            end
+            box.Text = curText
+            local list = rebuildChips(curText)
+            pcall(cb, list, curText)
+        end
+        obj.Get = function()
+            return parseOrderList(box.Text), box.Text
+        end
+        obj.SetVisible = function(_, visible)
+            card.Visible = visible == true
+        end
+        return obj
+    end
+
+    Hub.CreatePriorityList = createPriorityList
+    Hub.createPriorityList = createPriorityList
+
     Hub.CreateColorpicker = createColorPicker
 
     Hub.createColorpicker = createColorPicker
