@@ -131,6 +131,7 @@ end
 local createHubFn = typeof(UnknownLibrary) == "function" and UnknownLibrary or (UnknownLibrary.CreateHub or UnknownLibrary.createHub)
 local Hub = createHubFn({
     title = "UNKNOWN HUB",
+    subTitle = "MEDVED! 🐻",
     game = "MEDVED! 🐻",
     theme = Color3.fromRGB(0, 195, 245),
     secondaryTheme = Color3.fromRGB(165, 95, 255)
@@ -2767,7 +2768,7 @@ flightHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
 
     -- Levitation & High-Speed 3D Cruise Flight Engine (Auto Farm Bears & Stealth Farm)
     -- Pure aerodynamic flight between bears; 60 FPS zero-lag dorsal blindspot lock in combat!
-    if Config.AutoFarmBears or Config.StealthFarm then
+    if Config.AutoFarmBears then
         local targetCF = nil
         if isFleeingLowHP or isEvasiveRetreating then
             targetCF = safeHoverTargetCF
@@ -3020,7 +3021,7 @@ task.spawn(function()
         local pChar = LocalPlayer.Character
         local isHyperActive = pChar and ((pChar:GetAttribute("TransformedToBear") or ""):lower():find("hyper") ~= nil)
         task.wait((Config.RageMode or isHyperActive) and 0.005 or 0.02)
-        if not Config.AutoFarmBears and not Config.StealthFarm then
+        if not Config.AutoFarmBears then
             isFleeingLowHP = false
             activeFlightBear = nil
             activeFlightTargetCF = nil
@@ -4368,34 +4369,13 @@ end)
 -- 9. UI TABS & CONTROLS
 --------------------------------------------------------------------------------
 
--- TAB: AUTO FARM
-local farmTab = Hub.CreateTab("Auto Farm", {
+-- TAB: FARM
+local farmTab = Hub.CreateTab("Farm", {
     Icon = "🌾",
     Size = 18,
     Color = Color3.fromRGB(0, 195, 245),
     ActiveColor = Color3.fromRGB(0, 230, 255)
 })
-
--- Stealth Farm integrated cleanly into farmTab as a single toggle (removed separate Stealth Farm tab)
-Hub.CreateToggle(farmTab, "Stealth Farm Mode (Hide From Players)", Config.StealthFarm, function(val)
-    Config.StealthFarm = val
-    if not val then
-        activeFlightBear = nil
-        activeFlightTargetCF = nil
-        activeFlightOffset = nil
-        lockedFarmTarget = nil
-        local char = LocalPlayer.Character
-        local root = char and char:FindFirstChild("HumanoidRootPart")
-        if root then
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.AssemblyAngularVelocity = Vector3.zero
-            root.CanCollide = true
-        end
-    else
-        silenceTelemetry()
-    end
-    Hub.Notify("Stealth Farm", val and "Stealth Farm: ACTIVE (Avoiding Players)" or "Stealth Farm: OFF", 2)
-end)
 
 Hub.CreateSection(farmTab, "Crates")
 
@@ -4481,6 +4461,14 @@ Hub.CreateToggle(farmTab, "Auto Farm Bears", Config.AutoFarmBears, function(val)
         silenceTelemetry()
     end
     Hub.Notify("Bear Farm", val and "Auto Farm Bears: ACTIVE" or "Auto Farm Bears: OFF", 2)
+end)
+
+Hub.CreateToggle(farmTab, "Stealth Mode (Hide From Players)", Config.StealthFarm, function(val)
+    Config.StealthFarm = val
+    if val then
+        silenceTelemetry()
+    end
+    Hub.Notify("Farm Stealth", val and "Stealth Setting: ON (Avoids Players During Auto Farm)" or "Stealth Setting: OFF", 2)
 end)
 
 local function getPlayableBearsList()
@@ -4648,37 +4636,6 @@ end)
 
 
 Hub.CreateSection(combatTab, "Movement")
-
-local origHipHeight = nil
-local undergroundConn = nil
-Hub.CreateToggle(combatTab, "Break Bear AI (Underground Desync)", false, function(val)
-    if undergroundConn then
-        undergroundConn:Disconnect()
-        undergroundConn = nil
-    end
-    local char = LocalPlayer.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if val then
-        if hum and origHipHeight == nil then
-            origHipHeight = hum.HipHeight
-        end
-        undergroundConn = RunService.Heartbeat:Connect(function()
-            local c = LocalPlayer.Character
-            local h = c and c:FindFirstChildOfClass("Humanoid")
-            if h then
-                if origHipHeight == nil then origHipHeight = h.HipHeight end
-                h.HipHeight = -6.5
-            end
-        end)
-        Hub.Notify("Bear AI", "Underground Desync: ACTIVE (Breaks Bear Sight/Reach)", 2.5)
-    else
-        if hum then
-            hum.HipHeight = origHipHeight or 2.0
-        end
-        origHipHeight = nil
-        Hub.Notify("Bear AI", "Underground Desync: OFF", 2)
-    end
-end)
 
 Hub.CreateToggle(combatTab, "Fly Noclip", Config.FlyNoclip, function(val)
     Config.FlyNoclip = val

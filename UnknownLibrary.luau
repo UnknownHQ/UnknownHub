@@ -216,7 +216,7 @@ return function(opts)
 
     local HUB_TITLE = opts.title or "UNKNOWN HUB"
 
-    local HUB_SUBTITLE = opts.subTitle or "UNIVERSAL"
+    local HUB_SUBTITLE = opts.subTitle or opts.subtitle or opts.game or opts.GameName or opts.gameName or "UNIVERSAL"
 
     -- Theme Updater Registry (Live color switching)
 
