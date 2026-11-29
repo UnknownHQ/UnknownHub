@@ -1439,16 +1439,21 @@ return function(opts)
         end
     end
 
+    local showWarning
     closeBtn.MouseButton1Click:Connect(function()
-        showWarning(
-            "Close Unknown Hub?",
-            "Are you sure you want to close and unload Unknown Hub? All active toggles will stop.",
-            "Close Hub",
-            "Cancel",
-            function()
-                Hub.destroy()
-            end
-        )
+        if showWarning then
+            showWarning(
+                "Close Unknown Hub?",
+                "Are you sure you want to close and unload Unknown Hub? All active toggles will stop.",
+                "Close Hub",
+                "Cancel",
+                function()
+                    Hub.destroy()
+                end
+            )
+        else
+            Hub.destroy()
+        end
     end)
 
     -- Keybind rebinding
@@ -5244,7 +5249,7 @@ return function(opts)
 
     -- =========================================================================
 
-    local function showWarning(title, desc, btn1, btn2, onBtn1, onBtn2)
+    showWarning = function(title, desc, btn1, btn2, onBtn1, onBtn2)
 
         local modalOverlay = Instance.new("Frame")
 
