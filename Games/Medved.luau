@@ -361,12 +361,21 @@ local function safeTeleport(targetPos, locationName)
 
     local char = LocalPlayer.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not char or not root then
         isTeleporting = false
         return
     end
 
     silenceTelemetry()
+
+    -- Kill active walk momentum before teleporting so moving doesn't trigger server rubberband
+    if hum then
+        pcall(function() hum:Move(Vector3.zero, false) end)
+        hum.PlatformStand = true
+    end
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
 
     -- 1. Explicit Chunk Streaming Request (Crucial for remote chunks like The Maze End 1,100 studs away)
     pcall(function()
@@ -386,16 +395,32 @@ local function safeTeleport(targetPos, locationName)
     local spawnOffset = Vector3.new(0, 2.5, 0)
     local destCFrame = CFrame.new(targetPos + spawnOffset)
 
-    -- Anchor briefly for 0.35s so player doesn't fall through unstreamed world geometry
     root.Anchored = true
     char:PivotTo(destCFrame)
     root.AssemblyLinearVelocity = Vector3.zero
     root.AssemblyAngularVelocity = Vector3.zero
 
-    task.delay(0.35, function()
-        if root and root.Parent then
-            root.Anchored = false
+    -- Anti-rubberband hold: re-assert destCFrame & zero velocity for 0.42s so moving teleports never snap back
+    local holdConn
+    local holdUntil = tick() + 0.42
+    holdConn = RunService.Heartbeat:Connect(function()
+        if tick() >= holdUntil or not root or not root.Parent then
+            if holdConn then holdConn:Disconnect() end
+            if root and root.Parent then
+                root.Anchored = false
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+            end
+            if hum and hum.Parent then
+                hum.PlatformStand = false
+            end
+            return
         end
+        if (root.Position - destCFrame.Position).Magnitude > 2.0 then
+            char:PivotTo(destCFrame)
+        end
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
     end)
 
     -- Clean up safety landing pad after 3.0 seconds
@@ -2778,20 +2803,27 @@ flightHeartbeatConn = RunService.Heartbeat:Connect(function(dt)
                     targetPos = bRoot.Position - (flatLook * 1.8) + Vector3.new(0, rageElev, 0)
                     targetCF = CFrame.lookAt(targetPos, aimPos)
                 else
-                    -- Dynamic Pursuit Adjustment: When bear is running/sprinting, tighten standoff and lead with 85ms feedforward
-                    local curStandoff = activeFlightOffset.standoff or 1.8
-                    if not isBallBear and flatVel.Magnitude > 1.0 then
-                        curStandoff = math.max(1.2, curStandoff - math.clamp(flatVel.Magnitude * 0.035, 0, 0.7))
-                    end
-
-                    targetPos = bRoot.Position - (flatLook * curStandoff) + Vector3.new(0, activeElevation, 0)
-                    -- Dynamic Velocity Feedforward: 95ms predictive lead glued behind running bears
-                    if flatVel.Magnitude > 0.5 then
-                        targetPos = targetPos + (flatVel * 0.095)
-                    end
-
                     local aimPart = activeFlightOffset.targetHitPart or bRoot
                     aimPos = (aimPart and aimPart.Parent) and aimPart.Position or (bRoot.Position + Vector3.new(0, 0.4, 0))
+
+                    if activeFlightOffset.orbitRadius and activeFlightOffset.orbitSpeed then
+                        local ang = os.clock() * activeFlightOffset.orbitSpeed
+                        local r = activeFlightOffset.orbitRadius
+                        targetPos = bRoot.Position + Vector3.new(math.cos(ang) * r, activeElevation, math.sin(ang) * r)
+                    else
+                        -- Dynamic Pursuit Adjustment: When bear is running/sprinting, tighten standoff and lead with 95ms feedforward
+                        local curStandoff = activeFlightOffset.standoff or 1.8
+                        if not isBallBear and flatVel.Magnitude > 1.0 then
+                            curStandoff = math.max(1.2, curStandoff - math.clamp(flatVel.Magnitude * 0.035, 0, 0.7))
+                        end
+
+                        targetPos = bRoot.Position - (flatLook * curStandoff) + Vector3.new(0, activeElevation, 0)
+                        -- Dynamic Velocity Feedforward: 95ms predictive lead glued behind running bears
+                        if flatVel.Magnitude > 0.5 then
+                            targetPos = targetPos + (flatVel * 0.095)
+                        end
+                    end
+
                     targetCF = buildCombatFlightCF(targetPos, aimPos)
                 end
             else
@@ -3353,9 +3385,13 @@ task.spawn(function()
             targetHitPart = bear:FindFirstChild("Hitbox_Chest") or bear:FindFirstChild("Hitbox_Head") or bear:FindFirstChild("Hitbox_Pelvis") or bearRoot
         end
 
-        -- Dynamic Anatomical Clearance: Adjust elevation so larger bear morphs (HypersonicBooBoo, etc.)
-        -- maintain identical clearance above enemy claw swipe arcs and touch volumes
-        elevation = elevation + hangOffset
+        -- Dynamic Anatomical Clearance: Keep Boo-Boo tight enough so Sonic Scream / M1 always connects cleanly!
+        local myBearStr = tostring(char:GetAttribute("TransformedToBear") or ""):lower()
+        if myBearStr:find("boo") then
+            elevation = elevation + math.min(hangOffset, 0.55)
+        else
+            elevation = elevation + hangOffset
+        end
 
         -- TRUE BEAR FACING ORIENTATION: PRIORITIZE LIVE VELOCITY HEADING
         local bCF = bearRoot.CFrame
@@ -3412,16 +3448,18 @@ task.spawn(function()
             -- Safe height & evasion orbit above Medved/Grizzly/BurrowingBear/PsychoBear/GrinderBear/WallBear/RangedBear
             if isGrinderBear then
                 -- Grinder is a tank (PivotRate=64 deg/s, weapons at Y=12..16). Orbit overhead at ~315 deg/s so its guns/flamethrower can NEVER lock on!
+                standoff = 3.5
+                elevation = 27.5
                 local ang = os.clock() * 5.5
-                local orbitR = 3.5
                 aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 20.1, 0))
-                targetPos = bearRoot.Position + Vector3.new(math.cos(ang) * orbitR, 27.5, math.sin(ang) * orbitR)
+                targetPos = bearRoot.Position + Vector3.new(math.cos(ang) * standoff, elevation, math.sin(ang) * standoff)
             elseif isRangedBear then
                 -- Orbit Ranged/GrizzlyRanged bears so projectiles miss
+                standoff = 10.5
+                elevation = 13.5
                 local ang = os.clock() * 3.4
-                local orbitR = 10.5
                 aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 0.4, 0))
-                targetPos = bearRoot.Position + Vector3.new(math.cos(ang) * orbitR, 13.5, math.sin(ang) * orbitR)
+                targetPos = bearRoot.Position + Vector3.new(math.cos(ang) * standoff, elevation, math.sin(ang) * standoff)
             else
                 standoff = isBurrowingBear and 18.0 or (isWallBear and 16.0 or (isPsychoBear and 15.0 or math.max(12.5, myRadius + 8.5)))
                 elevation = isWallBear and 18.5 or ((isBallBear or isBurrowingBear or isPsychoBear) and 12.5 or 10.5)
@@ -3472,6 +3510,9 @@ task.spawn(function()
             end
             standoff = math.clamp(standoff or 2.0, 1.8, 3.6)
             elevation = (elevation or 4.6) + 0.8 + crowdLift + math.min(damageElevationBoost or 0, 1.4)
+            if myBearStr:find("boo") and not isGrinderBear and not isWallBear and not isPsychoBear and not isBurrowingBear then
+                elevation = math.min(elevation, isBooBoo and 3.8 or 5.3)
+            end
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
             aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 0.4, 0))
             if isBallBear then
@@ -3490,7 +3531,9 @@ task.spawn(function()
             elevation = elevation,
             targetHitPart = targetHitPart,
             bearRoot = bearRoot,
-            isRageActive = isRageActive
+            isRageActive = isRageActive,
+            orbitRadius = (Config.FarmMethod == "Gun" and (isGrinderBear and 3.5 or (isRangedBear and 10.5 or nil))) or nil,
+            orbitSpeed = (Config.FarmMethod == "Gun" and (isGrinderBear and 5.5 or (isRangedBear and 3.4 or nil))) or nil
         }
 
         -- Synchronize authoritative local aim on character
@@ -3742,7 +3785,7 @@ local function startFlyNoclip()
     if flyConnection then return end
     local UserInputService = game:GetService("UserInputService")
 
-    -- 1. Continuous Pre-Physics Collision Neutralization on Stepped (Eliminates wall pushback & collision bounce)
+    -- 1. Continuous Pre-Physics Collision & Velocity Neutralization on Stepped (Eliminates wall pushback & anti-noclip bounce)
     if not noclipConnection then
         noclipConnection = RunService.Stepped:Connect(function()
             if not Config.FlyNoclip then return end
@@ -3753,21 +3796,27 @@ local function startFlyNoclip()
                     p.CanCollide = false
                 end
             end
+            local root = char:FindFirstChild("HumanoidRootPart")
+            if root then
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+            end
         end)
     end
 
-    -- 2. Butter-Smooth Flight Engine with Damped Inertia & Camera Alignment
+    -- 2. Butter-Smooth Flight Engine with PlatformStand & Sub-Stepped Wall Noclip (Zero rubberband!)
     local flyVelocity = Vector3.zero
     flyConnection = RunService.RenderStepped:Connect(function(dt)
         if not Config.FlyNoclip then return end
+        dt = math.min(dt, 0.033)
         local char = LocalPlayer.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not char or not root or not hum or hum.Health <= 0 then return end
 
-        -- Lock Humanoid state to Freefall so Roblox's internal ground raycast doesn't fight our flight vector
-        if hum:GetState() ~= Enum.HumanoidStateType.Freefall and hum:GetState() ~= Enum.HumanoidStateType.Physics then
-            hum:ChangeState(Enum.HumanoidStateType.Freefall)
+        -- Lock PlatformStand so Roblox's Humanoid physics capsule never pushes against walls
+        if not hum.PlatformStand then
+            hum.PlatformStand = true
         end
 
         local camera = Workspace.CurrentCamera
@@ -3788,7 +3837,13 @@ local function startFlyNoclip()
         flyVelocity = flyVelocity:Lerp(targetVelocity, math.clamp(dt * 14, 0.15, 0.6))
 
         if flyVelocity.Magnitude > 0.05 then
-            root.CFrame = root.CFrame + (flyVelocity * dt)
+            local delta = flyVelocity * dt
+            -- Sub-step through walls so server position checks see smooth continuous motion instead of wall-skipping
+            local steps = math.max(1, math.ceil(delta.Magnitude / 1.6))
+            local stepDelta = delta / steps
+            for _ = 1, steps do
+                root.CFrame = root.CFrame + stepDelta
+            end
         end
 
         local camLook = camera.CFrame.LookVector
@@ -3821,6 +3876,7 @@ local function stopFlyNoclip()
         root.CanCollide = true
     end
     if hum and hum.Health > 0 then
+        hum.PlatformStand = false
         hum:ChangeState(Enum.HumanoidStateType.GettingUp)
     end
 end
@@ -4803,7 +4859,7 @@ Hub.CreateButton(tpTab, "Main Base (Entrance)", function()
     safeTeleport(Vector3.new(52.0, -143.0, -25.0), "Main Base (Entrance)")
 end)
 Hub.CreateButton(tpTab, "Main Base (Outside Fences)", function()
-    safeTeleport(Vector3.new(52.0, -141.0, -236.0), "Main Base (Outside Fences)")
+    safeTeleport(Vector3.new(52.0, -141.0, -305.0), "Main Base (Outside Fences)")
 end)
 
 Hub.CreateSection(tpTab, "Player Teleport")
