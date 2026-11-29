@@ -3581,8 +3581,11 @@ task.spawn(function()
             end
             standoff = math.clamp(standoff or 2.0, 1.8, 3.6)
             elevation = (elevation or 4.6) + 0.8 + crowdLift + math.min(damageElevationBoost or 0, 1.4)
+            local bearOrbitRadius, bearOrbitSpeed = nil, nil
             if myBearStr:find("boo") and not isGrinderBear and not isWallBear and not isPsychoBear and not isBurrowingBear then
-                elevation = math.min(elevation, isBooBoo and 4.0 or 6.2)
+                elevation = math.clamp(elevation + 1.0, isBooBoo and 4.8 or 7.2, isBooBoo and 5.8 or 8.4)
+                bearOrbitRadius = isBooBoo and 1.8 or 2.4
+                bearOrbitSpeed = 5.2
             end
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
             aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 0.4, 0))
@@ -3603,8 +3606,8 @@ task.spawn(function()
             targetHitPart = targetHitPart,
             bearRoot = bearRoot,
             isRageActive = isRageActive,
-            orbitRadius = (Config.FarmMethod == "Gun" and (isGrinderBear and 3.5 or (isRangedBear and 10.5 or nil))) or nil,
-            orbitSpeed = (Config.FarmMethod == "Gun" and (isGrinderBear and 5.5 or (isRangedBear and 3.4 or nil))) or nil
+            orbitRadius = (Config.FarmMethod == "Gun" and (isGrinderBear and 3.5 or (isRangedBear and 10.5 or nil))) or bearOrbitRadius,
+            orbitSpeed = (Config.FarmMethod == "Gun" and (isGrinderBear and 5.5 or (isRangedBear and 3.4 or nil))) or bearOrbitSpeed
         }
 
         -- Synchronize authoritative local aim on character
@@ -4464,7 +4467,7 @@ Hub.CreateToggle(farmTab, "Auto Farm Bears", Config.AutoFarmBears, function(val)
     Hub.Notify("Bear Farm", val and "Auto Farm Bears: ACTIVE" or "Auto Farm Bears: OFF", 2)
 end)
 
-Hub.CreateToggle(farmTab, "Stealth Mode (Hide From Players)", Config.StealthFarm, function(val)
+Hub.CreateToggle(farmTab, "Stealth Mode", Config.StealthFarm, function(val)
     Config.StealthFarm = val
     if val then
         silenceTelemetry()
@@ -4567,7 +4570,7 @@ bearTypeDropdown = Hub.CreateMultiDropdown(farmTab, "Target Bears", getAvailable
     Hub.Notify("Bear Farm", "Targeting: " .. desc, 2)
 end)
 
-priorityBearDropdown = Hub.CreatePriorityList(farmTab, "Priority Order (1st, 2nd, 3rd...)", table.concat(Config.PriorityOrder or {}, ", "), function(orderedList)
+priorityBearDropdown = Hub.CreatePriorityList(farmTab, "Priority Order", table.concat(Config.PriorityOrder or {}, ", "), function(orderedList)
     Config.PriorityOrder = orderedList
     local d = {}
     for _, n in ipairs(orderedList) do d[n] = true end
@@ -4575,7 +4578,7 @@ priorityBearDropdown = Hub.CreatePriorityList(farmTab, "Priority Order (1st, 2nd
     Hub.Notify("Bear Farm", #orderedList > 0 and ("Priority: " .. table.concat(orderedList, " > ")) or "Priority: Closest First", 2)
 end)
 
-Hub.CreateMultiDropdown(farmTab, "Ignore Bears (Skip Forever)", getAvailableBearTypes(), {}, function(dict, arr)
+Hub.CreateMultiDropdown(farmTab, "Ignore Bears", getAvailableBearTypes(), {}, function(dict, arr)
     Config.IgnoredBears = dict
     Hub.Notify("Bear Farm", #arr > 0 and ("Ignoring " .. #arr .. " bear type(s)") or "Ignoring: None", 2)
 end)
@@ -4585,11 +4588,11 @@ Hub.CreateToggle(farmTab, "Auto-Heal Failsafe", Config.AutoHeal, function(val)
     Hub.Notify("Auto-Heal", val and "Auto-Heal Failsafe: ON" or "Auto-Heal Failsafe: OFF", 2)
 end)
 
-Hub.CreateSlider(farmTab, "Auto-Heal Threshold (%)", 15, 85, Config.AutoHealThreshold or 45, "%", function(val)
+Hub.CreateSlider(farmTab, "Auto-Heal Threshold", 15, 85, Config.AutoHealThreshold or 45, "%", function(val)
     Config.AutoHealThreshold = val
 end)
 
-Hub.CreateToggle(farmTab, "Auto-Loadout (Re-equip Best Weapon)", Config.AutoLoadout, function(val)
+Hub.CreateToggle(farmTab, "Auto-Loadout", Config.AutoLoadout, function(val)
     Config.AutoLoadout = val
     if val then
         pcall(ensureBestWeaponEquipped)
@@ -4737,7 +4740,7 @@ Hub.CreateToggle(farmTab, "Safe Zone Retreat", Config.SafeZoneLowHP, function(va
     Hub.Notify("Bear Farm", val and "Safe Zone Retreat: ON" or "Safe Zone Retreat: OFF", 2)
 end)
 
-Hub.CreateSlider(farmTab, "Low HP Threshold (%)", 10, 80, Config.LowHPPercent or 25, "%", function(val)
+Hub.CreateSlider(farmTab, "Low HP Threshold", 10, 80, Config.LowHPPercent or 25, "%", function(val)
     Config.LowHPPercent = val
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -4777,7 +4780,7 @@ Hub.CreateSlider(combatTab, "Gun Range", 20, 150, Config.GunAuraRange, " studs",
     Config.GunAuraRange = val
 end)
 
-Hub.CreateToggle(combatTab, "Rapid Fire (Max Fire Rate)", Config.RapidFire, function(val)
+Hub.CreateToggle(combatTab, "Rapid Fire", Config.RapidFire, function(val)
     Config.RapidFire = val
     Hub.Notify("Firearms", val and "Rapid Fire: ACTIVE (0.04s Cycle)" or "Rapid Fire: OFF", 2)
 end)
@@ -5438,7 +5441,7 @@ end)
 
 Hub.CreateSection(miscTab, "Prestige & Progression")
 
-Hub.CreateButton(miscTab, "Remote Prestige (Instant Server Trigger)", function()
+Hub.CreateButton(miscTab, "Remote Prestige", function()
     triggerRemotePrestige()
 end)
 
