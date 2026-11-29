@@ -4601,16 +4601,11 @@ end)
 local afkStatsHud = Hub.CreateFloatingHUD and Hub.CreateFloatingHUD({
     Title = "AFK FARM STATS",
     DefaultVisible = Config.ShowStatsHUD == true,
-    Position = UDim2.new(0, 20, 0, 170)
+    Position = UDim2.new(0, 20, 0, 170),
+    OnClose = function()
+        Config.ShowStatsHUD = false
+    end
 }) or nil
-
-local hudKillsRow, hudCashRow, hudTimeRow, hudTargetRow
-if afkStatsHud then
-    hudKillsRow = afkStatsHud:AddRow("Kills", "0 (0/hr)")
-    hudCashRow = afkStatsHud:AddRow("Cash", "$0 ($0/hr)")
-    hudTimeRow = afkStatsHud:AddRow("Uptime", "00:00:00")
-    hudTargetRow = afkStatsHud:AddRow("Target", "Idle")
-end
 
 Hub.CreateToggle(farmTab, "Live AFK Stats HUD", Config.ShowStatsHUD, function(val)
     Config.ShowStatsHUD = val
@@ -4716,24 +4711,22 @@ task.spawn(function()
 
             local kDiff = (kNow and hudStartKills) and math.max(0, kNow - hudStartKills) or 0
             local cDiff = (cNow and hudStartCash) and math.max(0, cNow - hudStartCash) or 0
-            if hudKillsRow then
-                hudKillsRow:SetValue(string.format("%d (%d/hr)", kDiff, math.floor(kDiff / hrs)))
+            local s = math.floor(elapsed)
+            local timeStr = string.format("%02d:%02d:%02d", math.floor(s/3600), math.floor((s%3600)/60), s%60)
+            local tgt = activeFlightBear and activeFlightBear.Parent and activeFlightBear or lockedFarmTarget
+            local tgtStr = Config.AutoFarmBears and "Searching..." or "Idle"
+            if tgt and tgt.Parent then
+                local th = tgt:FindFirstChildOfClass("Humanoid")
+                tgtStr = string.format("%s (%d HP)", tgt.Name, th and math.floor(th.Health) or 0)
             end
-            if hudCashRow then
-                hudCashRow:SetValue(string.format("$%d ($%d/hr)", cDiff, math.floor(cDiff / hrs)))
-            end
-            if hudTimeRow then
-                local s = math.floor(elapsed)
-                hudTimeRow:SetValue(string.format("%02d:%02d:%02d", math.floor(s/3600), math.floor((s%3600)/60), s%60))
-            end
-            if hudTargetRow then
-                local tgt = activeFlightBear and activeFlightBear.Parent and activeFlightBear or lockedFarmTarget
-                if tgt and tgt.Parent then
-                    local th = tgt:FindFirstChildOfClass("Humanoid")
-                    hudTargetRow:SetValue(string.format("%s (%d)", tgt.Name, th and math.floor(th.Health) or 0))
-                else
-                    hudTargetRow:SetValue(Config.AutoFarmBears and "Searching..." or "Idle")
-                end
+            if afkStatsHud and afkStatsHud.SetText then
+                afkStatsHud:SetText(string.format(
+                    "Kills:  %d (%d/hr)\nCash:   $%d ($%d/hr)\nUptime: %s\nTarget: %s",
+                    kDiff, math.floor(kDiff / hrs),
+                    cDiff, math.floor(cDiff / hrs),
+                    timeStr,
+                    tgtStr
+                ))
             end
         end
     end
