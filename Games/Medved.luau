@@ -915,12 +915,15 @@ local function collectSinglePage(pagePart)
     local pagePos = pagePart:IsA("BasePart") and pagePart.Position or pagePart:GetPivot().Position
     local targetCFrame = CFrame.new(pagePos + Vector3.new(0, 1.8, 0))
 
+    pcall(function() LocalPlayer:RequestStreamAroundAsync(pagePos, 3) end)
+    root.Anchored = true
     root.CFrame = targetCFrame
     root.AssemblyLinearVelocity = Vector3.zero
-    task.wait(0.05)
+    task.wait(0.14)
 
-    local prompt = pagePart:FindFirstChildOfClass("ProximityPrompt")
+    local prompt = pagePart:FindFirstChildOfClass("ProximityPrompt") or pagePart:FindFirstChildWhichIsA("ProximityPrompt", true)
     if prompt and not prompt.Enabled then
+        root.Anchored = false
         sessionCollectedPages[name] = true
         cachedServerCollectedPages[name] = true
         return true
@@ -929,16 +932,13 @@ local function collectSinglePage(pagePart)
     if prompt then
         prompt.RequiresLineOfSight = false
         prompt.MaxActivationDistance = 25
+        prompt.HoldDuration = 0
     end
-
-    -- Look for CollectedPage2 RemoteFunction inside PlayerScripts.World.Pages
-    local worldPages = LocalPlayer:FindFirstChild("PlayerScripts") and LocalPlayer.PlayerScripts:FindFirstChild("World") and LocalPlayer.PlayerScripts.World:FindFirstChild("Pages")
-    local collectedPageRemote = worldPages and worldPages:FindFirstChild("CollectedPage2")
 
     local startWait = tick()
     local confirmed = false
 
-    while (tick() - startWait) < 1.2 do
+    while (tick() - startWait) < 1.6 do
         root.CFrame = targetCFrame
         root.AssemblyLinearVelocity = Vector3.zero
 
@@ -948,15 +948,11 @@ local function collectSinglePage(pagePart)
             end
         end
 
-        if collectedPageRemote and collectedPageRemote:IsA("RemoteFunction") then
-            pcall(function()
-                collectedPageRemote:InvokeServer(name)
-            end)
-        end
+        task.wait(0.08)
 
-        task.wait(0.04)
-
-        if pagePart:GetAttribute("Collected") == true or (prompt and not prompt.Enabled) or (pagePart:IsA("BasePart") and pagePart.Transparency >= 0.5) then
+        -- Verify with server RequestCollectedPages instead of trusting local Transparency alone
+        syncServerCollectedPages(true)
+        if cachedServerCollectedPages[name] == true or pagePart:GetAttribute("Collected") == true or (prompt and not prompt.Enabled) then
             confirmed = true
             sessionCollectedPages[name] = true
             cachedServerCollectedPages[name] = true
@@ -964,12 +960,13 @@ local function collectSinglePage(pagePart)
         end
     end
 
+    root.Anchored = false
     if confirmed then
         sessionCollectedPages[name] = true
         cachedServerCollectedPages[name] = true
     end
 
-    task.wait(0.02)
+    task.wait(0.03)
     return confirmed or isPageAlreadyCollected(pagePart)
 end
 
@@ -1402,14 +1399,50 @@ local function applyWeaponMods(tool)
         local clip = config:FindFirstChild("ClipSize")
         local reload = config:FindFirstChild("ReloadTime")
         local fireRate = config:FindFirstChild("FireRate")
+        local spread = config:FindFirstChild("Spread")
+        local inacc = config:FindFirstChild("Inaccuracy")
+        local recoil = config:FindFirstChild("Recoil")
         originalGunConfigs[toolId] = {
             ClipSize = (clip and clip:IsA("ValueBase")) and clip.Value or 10,
             ReloadTime = (reload and reload:IsA("ValueBase")) and reload.Value or 2.5,
-            FireRate = (fireRate and fireRate:IsA("ValueBase")) and fireRate.Value or 0.3
+            FireRate = (fireRate and fireRate:IsA("ValueBase")) and fireRate.Value or 0.3,
+            Spread = (spread and spread:IsA("ValueBase")) and spread.Value or nil,
+            Inaccuracy = (inacc and inacc:IsA("ValueBase")) and inacc.Value or nil,
+            Recoil = (recoil and recoil:IsA("ValueBase")) and recoil.Value or nil
         }
     end
 
     local orig = originalGunConfigs[toolId]
+
+    -- No Spread / Zero Inaccuracy (Config values + GunPerks.Inaccuracy + AutoAim.MinSpread)
+    for _, fieldName in ipairs({"Spread", "Inaccuracy", "Recoil", "SpreadAngle"}) do
+        local v = config:FindFirstChild(fieldName)
+        if v and v:IsA("ValueBase") then
+            if Config.NoSpread then
+                v.Value = 0
+            elseif orig[fieldName] ~= nil then
+                v.Value = orig[fieldName]
+            end
+        end
+    end
+    pcall(function()
+        local gp = ReplicatedStorage:FindFirstChild("GunLibrary") and ReplicatedStorage.GunLibrary:FindFirstChild("GunPerks")
+        if gp then
+            local mod = require(gp)
+            if mod then
+                if not mod.__origInaccuracy then mod.__origInaccuracy = mod.Inaccuracy end
+                mod.Inaccuracy = Config.NoSpread and function() return 0 end or mod.__origInaccuracy
+            end
+        end
+        local aa = ReplicatedStorage:FindFirstChild("Shared") and ReplicatedStorage.Shared:FindFirstChild("AutoAim")
+        if aa then
+            local mod = require(aa)
+            if mod then
+                if mod.__origMinSpread == nil then mod.__origMinSpread = mod.MinSpread or 0 end
+                mod.MinSpread = Config.NoSpread and 0 or mod.__origMinSpread
+            end
+        end
+    end)
 
     -- Always guarantee clean clip and reload sync with server (no desync!)
     local clip = config:FindFirstChild("ClipSize")
@@ -1919,7 +1952,7 @@ local function shootTargetBear(tool, bear, bearPart)
     end
 
     local hitData = {}
-    local pelletMult = (Config.MultiBullet ~= false) and 2 or 1
+    local pelletMult = (Config.MultiBullet == true) and 2 or 1
     local totalBullets = math.min(16, numBullets * pelletMult)
     if isShotgun or totalBullets > 1 then
         local validParts = { targetPart }
@@ -3511,7 +3544,7 @@ task.spawn(function()
             standoff = math.clamp(standoff or 2.0, 1.8, 3.6)
             elevation = (elevation or 4.6) + 0.8 + crowdLift + math.min(damageElevationBoost or 0, 1.4)
             if myBearStr:find("boo") and not isGrinderBear and not isWallBear and not isPsychoBear and not isBurrowingBear then
-                elevation = math.min(elevation, isBooBoo and 3.8 or 5.3)
+                elevation = math.min(elevation, isBooBoo and 4.0 or 6.2)
             end
             targetPos = bearRoot.Position - (flatLook * standoff) + Vector3.new(0, elevation, 0)
             aimPos = (targetHitPart and targetHitPart.Parent) and targetHitPart.Position or (bearRoot.Position + Vector3.new(0, 0.4, 0))
@@ -3785,7 +3818,8 @@ local function startFlyNoclip()
     if flyConnection then return end
     local UserInputService = game:GetService("UserInputService")
 
-    -- 1. Continuous Pre-Physics Collision & Velocity Neutralization on Stepped (Eliminates wall pushback & anti-noclip bounce)
+    -- 1. Continuous Pre-Physics Collision & Gravity-Lock Neutralization on Stepped
+    local lockedFlyCF = nil
     if not noclipConnection then
         noclipConnection = RunService.Stepped:Connect(function()
             if not Config.FlyNoclip then return end
@@ -3798,13 +3832,16 @@ local function startFlyNoclip()
             end
             local root = char:FindFirstChild("HumanoidRootPart")
             if root then
+                if lockedFlyCF then
+                    root.CFrame = lockedFlyCF
+                end
                 root.AssemblyLinearVelocity = Vector3.zero
                 root.AssemblyAngularVelocity = Vector3.zero
             end
         end)
     end
 
-    -- 2. Butter-Smooth Flight Engine with PlatformStand & Sub-Stepped Wall Noclip (Zero rubberband!)
+    -- 2. Butter-Smooth Flight Engine with PlatformStand, Gravity Hover-Lock & Sub-Stepped Wall Noclip
     local flyVelocity = Vector3.zero
     flyConnection = RunService.RenderStepped:Connect(function(dt)
         if not Config.FlyNoclip then return end
@@ -3814,7 +3851,6 @@ local function startFlyNoclip()
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not char or not root or not hum or hum.Health <= 0 then return end
 
-        -- Lock PlatformStand so Roblox's Humanoid physics capsule never pushes against walls
         if not hum.PlatformStand then
             hum.PlatformStand = true
         end
@@ -3836,13 +3872,20 @@ local function startFlyNoclip()
         local targetVelocity = (targetDir.Magnitude > 0) and (targetDir.Unit * speed) or Vector3.zero
         flyVelocity = flyVelocity:Lerp(targetVelocity, math.clamp(dt * 14, 0.15, 0.6))
 
-        if flyVelocity.Magnitude > 0.05 then
-            local delta = flyVelocity * dt
-            -- Sub-step through walls so server position checks see smooth continuous motion instead of wall-skipping
-            local steps = math.max(1, math.ceil(delta.Magnitude / 1.6))
-            local stepDelta = delta / steps
-            for _ = 1, steps do
-                root.CFrame = root.CFrame + stepDelta
+        if targetDir.Magnitude == 0 and flyVelocity.Magnitude < 0.8 then
+            flyVelocity = Vector3.zero
+            if not lockedFlyCF then
+                lockedFlyCF = root.CFrame
+            end
+        else
+            lockedFlyCF = nil
+            if flyVelocity.Magnitude > 0.05 then
+                local delta = flyVelocity * dt
+                local steps = math.max(1, math.ceil(delta.Magnitude / 1.2))
+                local stepDelta = delta / steps
+                for _ = 1, steps do
+                    root.CFrame = root.CFrame + stepDelta
+                end
             end
         end
 
@@ -3850,7 +3893,8 @@ local function startFlyNoclip()
         local flatCamLook = Vector3.new(camLook.X, 0, camLook.Z)
         if flatCamLook.Magnitude > 0.05 then
             local targetCF = CFrame.lookAt(root.Position, root.Position + flatCamLook)
-            root.CFrame = root.CFrame:Lerp(targetCF, math.clamp(dt * 16, 0.2, 0.7))
+            root.CFrame = (lockedFlyCF or root.CFrame):Lerp(targetCF, math.clamp(dt * 16, 0.2, 0.7))
+            if lockedFlyCF then lockedFlyCF = root.CFrame end
         end
 
         root.AssemblyLinearVelocity = Vector3.zero
@@ -4332,19 +4376,8 @@ local farmTab = Hub.CreateTab("Auto Farm", {
     ActiveColor = Color3.fromRGB(0, 230, 255)
 })
 
--- =========================================================================
--- TAB: STEALTH FARM (GHOST CLOAK & SPECIAL ARCHETYPES)
--- =========================================================================
-local stealthTab = Hub.CreateTab("Stealth Farm", {
-    Icon = "👻",
-    Size = 18,
-    Color = Color3.fromRGB(0, 225, 200),
-    ActiveColor = Color3.fromRGB(80, 255, 225)
-})
-
-Hub.CreateSection(stealthTab, "Ghost Cloak & Detection Defense")
-
-Hub.CreateToggle(stealthTab, "Auto Farm (Stealth Mode)", Config.StealthFarm, function(val)
+-- Stealth Farm integrated cleanly into farmTab as a single toggle (removed separate Stealth Farm tab)
+Hub.CreateToggle(farmTab, "Stealth Farm Mode (Hide From Players)", Config.StealthFarm, function(val)
     Config.StealthFarm = val
     if not val then
         activeFlightBear = nil
@@ -4358,69 +4391,10 @@ Hub.CreateToggle(stealthTab, "Auto Farm (Stealth Mode)", Config.StealthFarm, fun
             root.AssemblyAngularVelocity = Vector3.zero
             root.CanCollide = true
         end
-    end
-    if val then
+    else
         silenceTelemetry()
     end
-    Hub.Notify("Stealth Farm", val and "Stealth Public Farm: ACTIVE (Ghost Cloak ON)" or "Stealth Farm: OFF", 2)
-end)
-
-Hub.CreateToggle(stealthTab, "Player Proximity Check", Config.StealthPlayerCheck, function(val)
-    Config.StealthPlayerCheck = val
-    Hub.Notify("Stealth", val and "Player Exclusion Bubble: ON" or "Player Exclusion Bubble: OFF", 2)
-end)
-
-Hub.CreateSlider(stealthTab, "Safe Player Radius", 100, 500, Config.StealthSafeRadius, " studs", function(val)
-    Config.StealthSafeRadius = val
-end)
-
-Hub.CreateDropdown(stealthTab, "Evasive Retreat Sanctuary", {"Stratospheric Fog (Y=220)", "Bunker Safe Zone", "High Sky Above Base"}, Config.StealthRetreatMode, function(val)
-    Config.StealthRetreatMode = val
-    Hub.Notify("Stealth", "Evasive sanctuary: " .. val, 2)
-end)
-
-Hub.CreateToggle(stealthTab, "Staff & Dev Auto-Sentinel", Config.StealthStaffSentinel, function(val)
-    Config.StealthStaffSentinel = val
-    Hub.Notify("Sentinel", val and "Staff Sentinel: ACTIVE (Auto-Hop on Dev Join)" or "Staff Sentinel: OFF", 2)
-end)
-
-Hub.CreateToggle(stealthTab, "Stratospheric Fog Transit", Config.StealthStratosphericTransit, function(val)
-    Config.StealthStratosphericTransit = val
-    Hub.Notify("Stealth", val and "Fog Transit: ACTIVE (High Altitude Cruising)" or "Fog Transit: OFF", 2)
-end)
-
-Hub.CreateSlider(stealthTab, "Transit Altitude", 120, 300, Config.StealthTransitAltitude, " Y", function(val)
-    Config.StealthTransitAltitude = val
-end)
-
-Hub.CreateToggle(stealthTab, "Rage Mode Public Interlock", Config.StealthRageInterlock, function(val)
-    Config.StealthRageInterlock = val
-    Hub.Notify("Stealth", val and "Rage Interlock: ACTIVE (Suppressed Near Players)" or "Rage Interlock: OFF", 2)
-end)
-
-Hub.CreateSection(stealthTab, "Special Bear Adaptations")
-
-Hub.CreateDropdown(stealthTab, "Bear Archetype", {"Auto-Detect", "Ice Bear (Mage)", "Grinder Bear (Artillery)", "Boo-Boo (Apex)", "Standard Melee"}, Config.BearArchetypeMode, function(val)
-    Config.BearArchetypeMode = val
-    Hub.Notify("Bear Archetype", "Archetype set to: " .. val, 2)
-end)
-
-Hub.CreateSlider(stealthTab, "Ice Bear Standoff", 15, 75, Config.IceBearStandoff, " studs", function(val)
-    Config.IceBearStandoff = val
-end)
-
-Hub.CreateToggle(stealthTab, "Auto Infinite Mana (Ice Bear)", Config.IceBearAutoMana, function(val)
-    Config.IceBearAutoMana = val
-    Hub.Notify("Ice Bear", val and "Infinite Ice Mana: LOCKED" or "Infinite Ice Mana: OFF", 2)
-end)
-
-Hub.CreateSlider(stealthTab, "Grinder Bear Standoff", 15, 60, Config.GrinderStandoff, " studs", function(val)
-    Config.GrinderStandoff = val
-end)
-
-Hub.CreateToggle(stealthTab, "Anti-Wheel Apex Guard", Config.GrinderApexClearance, function(val)
-    Config.GrinderApexClearance = val
-    Hub.Notify("Grinder Defense", val and "Apex Dorsal Pocket: LOCKED" or "Apex Guard: OFF", 2)
+    Hub.Notify("Stealth Farm", val and "Stealth Farm: ACTIVE (Avoiding Players)" or "Stealth Farm: OFF", 2)
 end)
 
 Hub.CreateSection(farmTab, "Crates")
@@ -4662,12 +4636,13 @@ end)
 
 Hub.CreateToggle(combatTab, "No Spread / Recoil", Config.NoSpread, function(val)
     Config.NoSpread = val
+    local char = LocalPlayer.Character
+    local eq = char and char:FindFirstChildOfClass("Tool")
+    if eq then applyWeaponMods(eq) end
+    for _, t in ipairs(LocalPlayer.Backpack:GetChildren()) do
+        if t:IsA("Tool") then applyWeaponMods(t) end
+    end
     Hub.Notify("Firearms", val and "No Spread / Recoil: ACTIVE" or "No Spread: OFF", 2)
-end)
-
-Hub.CreateToggle(combatTab, "OP Headshot Multi-Bullet (2x Pellets)", Config.MultiBullet ~= false, function(val)
-    Config.MultiBullet = val
-    Hub.Notify("Firearms", val and "OP 2x Headshot Pellets: ACTIVE" or "Multi-Bullet: OFF", 2)
 end)
 
 
