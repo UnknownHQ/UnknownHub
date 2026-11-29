@@ -4649,6 +4649,37 @@ end)
 
 Hub.CreateSection(combatTab, "Movement")
 
+local origHipHeight = nil
+local undergroundConn = nil
+Hub.CreateToggle(combatTab, "Break Bear AI (Underground Desync)", false, function(val)
+    if undergroundConn then
+        undergroundConn:Disconnect()
+        undergroundConn = nil
+    end
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if val then
+        if hum and origHipHeight == nil then
+            origHipHeight = hum.HipHeight
+        end
+        undergroundConn = RunService.Heartbeat:Connect(function()
+            local c = LocalPlayer.Character
+            local h = c and c:FindFirstChildOfClass("Humanoid")
+            if h then
+                if origHipHeight == nil then origHipHeight = h.HipHeight end
+                h.HipHeight = -6.5
+            end
+        end)
+        Hub.Notify("Bear AI", "Underground Desync: ACTIVE (Breaks Bear Sight/Reach)", 2.5)
+    else
+        if hum then
+            hum.HipHeight = origHipHeight or 2.0
+        end
+        origHipHeight = nil
+        Hub.Notify("Bear AI", "Underground Desync: OFF", 2)
+    end
+end)
+
 Hub.CreateToggle(combatTab, "Fly Noclip", Config.FlyNoclip, function(val)
     Config.FlyNoclip = val
     if val then
