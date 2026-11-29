@@ -4245,8 +4245,9 @@ local function updatePagesESP()
 end
 
 local function updateCratesESP()
+    if UnknownESP then UnknownESP.Clear("Crates") end
     clearCrateESP()
-    if not Config.CratesESP then return end
+    if not Config.CratesESP or not UnknownESP then return end
 
     local interactables = Workspace:FindFirstChild("Interactables")
     local cratesFolder = interactables and interactables:FindFirstChild("Crates")
@@ -4262,35 +4263,20 @@ local function updateCratesESP()
             local hasLoot = (#itemPrompts > 0)
 
             if isUnopened or hasLoot then
-                local bb = Instance.new("BillboardGui")
-                bb.Name = "CrateESP"
-                bb.Adornee = cratePart
-                bb.Size = UDim2.new(0, 110, 0, 30)
-                bb.AlwaysOnTop = true
-                bb.StudsOffset = Vector3.new(0, 2.2, 0)
-
-                local label = Instance.new("TextLabel")
-                label.Size = UDim2.new(1, 0, 1, 0)
-                label.BackgroundTransparency = 1
-                if hasLoot then
-                    label.Text = "💰 [LOOT] " .. c.Name
-                    label.TextColor3 = Color3.fromRGB(255, 220, 60)
-                else
-                    label.Text = "📦 " .. c.Name
-                    label.TextColor3 = Color3.fromRGB(0, 240, 255)
-                end
-                label.Font = Enum.Font.GothamBold
-                label.TextSize = 11
-                label.Parent = bb
-
-                bb.Parent = CoreGui
-                table.insert(activeESP, bb)
+                UnknownESP.Add("Crates", cratePart, {
+                    Text = hasLoot and ("Loot: " .. c.Name) or ("Crate: " .. c.Name),
+                    Color = hasLoot and Color3.fromRGB(255, 215, 65) or Color3.fromRGB(0, 225, 255),
+                    Highlight = true,
+                    Model = c,
+                    Offset = Vector3.new(0, 2.2, 0)
+                })
             end
         end
     end
 end
 
 local function clearBearESP()
+    if UnknownESP then UnknownESP.Clear("Bears") end
     for _, obj in pairs(activeBearESP) do
         if obj and obj.Parent then
             pcall(function() obj:Destroy() end)
@@ -4301,57 +4287,32 @@ end
 
 local function updateBearESP()
     clearBearESP()
-    if not Config.BearsESP then return end
+    if not Config.BearsESP or not UnknownESP then return end
 
     local bearsFolder = Workspace:FindFirstChild("Bears")
     if not bearsFolder then return end
 
     local myChar = LocalPlayer.Character
-    local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
 
     for _, b in ipairs(bearsFolder:GetChildren()) do
         if b ~= myChar then
             local hum = b:FindFirstChildOfClass("Humanoid")
-            -- Filter out dead bears and corpses (health <= 0 or missing humanoid)
             if hum and hum.Health > 0 then
                 local adorneePart = b:FindFirstChild("HumanoidRootPart") or b:FindFirstChild("Head") or b.PrimaryPart or b:FindFirstChildOfClass("BasePart")
                 if adorneePart then
                     local bearName = b:GetAttribute("BearID") or b.Name
-                    local isPlayer = false
-                    if Players:GetPlayerFromCharacter(b) or b:GetAttribute("IsPlayer") then
-                        isPlayer = true
-                    end
-
-                    local distStr = ""
-                    if myRoot then
-                        local d = math.floor((adorneePart.Position - myRoot.Position).Magnitude)
-                        distStr = " [" .. d .. "m]"
-                    end
-
-                    local hpStr = " [" .. math.floor(hum.Health) .. " HP]"
-
-                    local bb = Instance.new("BillboardGui")
-                    bb.Name = "BearESP"
-                    bb.Adornee = adorneePart
-                    bb.Size = UDim2.new(0, 140, 0, 32)
-                    bb.AlwaysOnTop = true
-                    bb.StudsOffset = Vector3.new(0, 3.5, 0)
-
-                    local label = Instance.new("TextLabel")
-                    label.Size = UDim2.new(1, 0, 1, 0)
-                    label.BackgroundTransparency = 1
-                    label.Text = "🐻 " .. bearName .. hpStr .. distStr
-                    if isPlayer then
-                        label.TextColor3 = Color3.fromRGB(255, 60, 180)
-                    else
-                        label.TextColor3 = Color3.fromRGB(255, 75, 75)
-                    end
-                    label.Font = Enum.Font.GothamBold
-                    label.TextSize = 11
-                    label.Parent = bb
-
-                    bb.Parent = CoreGui
-                    table.insert(activeBearESP, bb)
+                    local isPlayer = Players:GetPlayerFromCharacter(b) or b:GetAttribute("IsPlayer")
+                    local col = isPlayer and Color3.fromRGB(255, 85, 195) or Color3.fromRGB(255, 85, 85)
+                    UnknownESP.Add("Bears", adorneePart, {
+                        Text = tostring(bearName),
+                        SubText = string.format("%d HP", math.floor(hum.Health)),
+                        Color = col,
+                        Health = hum.Health,
+                        MaxHealth = hum.MaxHealth,
+                        Highlight = true,
+                        Model = b,
+                        Offset = Vector3.new(0, 3.6, 0)
+                    })
                 end
             end
         end
