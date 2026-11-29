@@ -197,7 +197,7 @@ local Config = {
     -- Visuals
     CratesESP = false,
     BearsESP = false,
-    TurretsESP = false,
+    PagesESP = false,
     PlayersESP = false,
     NoFog = false,
     Fullbright = false,
@@ -4201,41 +4201,44 @@ local function updatePlayerESP()
     end
 end
 
-local function updateTurretsESP()
-    clearTurretESP()
-    if not Config.TurretsESP then return end
+local UnknownESP = nil
+pcall(function()
+    if type(isfile) == "function" and type(readfile) == "function" then
+        for _, p in ipairs({"UnknownESP.luau", "scripts/UnknownESP.luau", "UnknownHub/UnknownESP.luau"}) do
+            if isfile(p) then
+                UnknownESP = loadstring(readfile(p))()
+                if UnknownESP then break end
+            end
+        end
+    end
+    if not UnknownESP then
+        UnknownESP = loadstring(game:HttpGet("https://raw.githubusercontent.com/UnknownHQ/UnknownHub/main/UnknownESP.luau"))()
+    end
+end)
 
-    local char = LocalPlayer.Character
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    local CollectionService = game:GetService("CollectionService")
+local function clearPagesESP()
+    if UnknownESP then
+        UnknownESP.Clear("Pages")
+    end
+end
 
-    for _, t in ipairs(CollectionService:GetTagged("Turret")) do
-        if t:IsA("Model") and t:IsDescendantOf(Workspace) then
-            local head = t:FindFirstChild("Head") or t.PrimaryPart or t:FindFirstChildWhichIsA("BasePart")
-            if head then
-                local hp = t:GetAttribute("Health") or 150
-                local maxHp = t:GetAttribute("MaxHealth") or 150
-                local breached = t:GetAttribute("Breached")
-                local dist = root and math.floor((root.Position - head.Position).Magnitude) or 0
+local function updatePagesESP()
+    clearPagesESP()
+    if not Config.PagesESP or not UnknownESP then return end
+    local pagesFolder = Workspace:FindFirstChild("Pages")
+    if not pagesFolder then return end
 
-                local bb = Instance.new("BillboardGui")
-                bb.Name = "TurretESP"
-                bb.Adornee = head
-                bb.Size = UDim2.new(0, 130, 0, 30)
-                bb.StudsOffset = Vector3.new(0, 2.8, 0)
-                bb.AlwaysOnTop = true
-
-                local lbl = Instance.new("TextLabel")
-                lbl.Size = UDim2.new(1, 0, 1, 0)
-                lbl.BackgroundTransparency = 1
-                lbl.Font = Enum.Font.GothamBold
-                lbl.TextSize = 12
-                lbl.TextStrokeTransparency = 0.2
-                lbl.TextColor3 = (hp < maxHp * 0.4 or breached) and Color3.fromRGB(255, 60, 60) or Color3.fromRGB(80, 255, 120)
-                lbl.Text = string.format("🔫 Sentry [%d/%d]\n[%d studs]%s", hp, maxHp, dist, breached and " [BREACHED]" or "")
-                lbl.Parent = bb
-                bb.Parent = head
-                table.insert(activeTurretESP, bb)
+    for _, p in ipairs(pagesFolder:GetChildren()) do
+        if not isPageAlreadyCollected(p) then
+            local part = p:IsA("BasePart") and p or p:FindFirstChildWhichIsA("BasePart")
+            if part then
+                UnknownESP.Add("Pages", part, {
+                    Text = "Page: " .. p.Name,
+                    Color = Color3.fromRGB(255, 225, 90),
+                    Highlight = true,
+                    Model = p,
+                    Offset = Vector3.new(0, 2.2, 0)
+                })
             end
         end
     end
@@ -4360,7 +4363,7 @@ task.spawn(function()
         task.wait(2.0)
         if Config.CratesESP then updateCratesESP() end
         if Config.BearsESP then updateBearESP() end
-        if Config.TurretsESP then updateTurretsESP() end
+        if Config.PagesESP then updatePagesESP() end
         if Config.PlayersESP then updatePlayerESP() end
     end
 end)
@@ -4719,13 +4722,14 @@ Hub.CreateToggle(visualTab, "Bears ESP", Config.BearsESP, function(val)
     end
 end)
 
-Hub.CreateToggle(visualTab, "Turrets ESP", Config.TurretsESP, function(val)
-    Config.TurretsESP = val
+Hub.CreateToggle(visualTab, "Pages ESP", Config.PagesESP, function(val)
+    Config.PagesESP = val
     if val then
-        updateTurretsESP()
+        updatePagesESP()
     else
-        clearTurretESP()
+        clearPagesESP()
     end
+    Hub.Notify("Visuals", val and "Pages ESP: ACTIVE" or "Pages ESP: OFF", 2)
 end)
 
 Hub.CreateToggle(visualTab, "Players ESP", Config.PlayersESP, function(val)
@@ -4863,6 +4867,10 @@ Players.PlayerAdded:Connect(updatePlayerDropdown)
 Players.PlayerRemoving:Connect(updatePlayerDropdown)
 
 Hub.CreateButton(tpTab, "Teleport to Player", function()
+    if playerDropdown and playerDropdown.Get then
+        local cur = playerDropdown.Get()
+        if cur and cur ~= "" then selectedPlayerString = cur end
+    end
     if not selectedPlayerString or selectedPlayerString == "No other players" then
         Hub.Notify("Teleport", "No other player selected!", 2)
         return
@@ -4876,7 +4884,7 @@ Hub.CreateButton(tpTab, "Teleport to Player", function()
     end
     if not targetPlayer then
         for _, p in ipairs(Players:GetPlayers()) do
-            if p.DisplayName == selectedPlayerString or p.Name == selectedPlayerString or string.format("%s (@%s)", p.DisplayName, p.Name) == selectedPlayerString then
+            if p ~= LocalPlayer and (p.DisplayName == selectedPlayerString or p.Name == selectedPlayerString or string.format("%s (@%s)", p.DisplayName, p.Name) == selectedPlayerString) then
                 targetPlayer = p
                 break
             end
@@ -4889,8 +4897,9 @@ Hub.CreateButton(tpTab, "Teleport to Player", function()
     local tChar = targetPlayer.Character
         or workspace:FindFirstChild(targetPlayer.Name)
         or (workspace:FindFirstChild("Bears") and workspace.Bears:FindFirstChild(targetPlayer.Name))
+        or (workspace:FindFirstChild("FriendlyBears") and workspace.FriendlyBears:FindFirstChild(targetPlayer.Name))
     if not tChar then
-        Hub.Notify("Teleport", "Target player has no active character!", 2)
+        Hub.Notify("Teleport", targetPlayer.DisplayName .. " is too far (streamed out) or dead!", 2.5)
         return
     end
     local tRoot = tChar:FindFirstChild("HumanoidRootPart") or tChar.PrimaryPart or tChar:FindFirstChildWhichIsA("BasePart")

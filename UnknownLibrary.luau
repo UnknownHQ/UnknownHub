@@ -515,6 +515,18 @@ return function(opts)
 
     brandSubtitle.Parent = brandFrame
 
+    if HUB_SUBTITLE == "UNIVERSAL" then
+        task.spawn(function()
+            local ok, info = pcall(function()
+                return game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId)
+            end)
+            if ok and info and info.Name and info.Name ~= "" then
+                HUB_SUBTITLE = tostring(info.Name)
+                brandSubtitle.Text = HUB_SUBTITLE
+            end
+        end)
+    end
+
     -- Tab Navigation Container (Scrollable)
 
     local tabScroll = Instance.new("ScrollingFrame")
@@ -698,23 +710,28 @@ return function(opts)
 
     applyStroke(searchContainer, DEFAULT_THEME.Stroke, 1, 0.3)
 
-    local searchIcon = Instance.new("TextLabel")
-
-    searchIcon.Size = UDim2.new(0, 20, 1, 0)
-
-    searchIcon.Position = UDim2.new(0, 6, 0, 0)
-
+    local searchIcon = Instance.new("Frame")
+    searchIcon.Size = UDim2.new(0, 18, 0, 18)
+    searchIcon.Position = UDim2.new(0, 6, 0.5, -9)
     searchIcon.BackgroundTransparency = 1
-
-    searchIcon.Font = Enum.Font.Gotham
-
-    searchIcon.Text = "?"
-
-    searchIcon.TextColor3 = DEFAULT_THEME.TextDim
-
-    searchIcon.TextSize = 11
-
     searchIcon.Parent = searchContainer
+
+    local glassCircle = Instance.new("Frame")
+    glassCircle.Size = UDim2.new(0, 10, 0, 10)
+    glassCircle.Position = UDim2.new(0, 2, 0, 2)
+    glassCircle.BackgroundTransparency = 1
+    glassCircle.Parent = searchIcon
+    applyCorner(glassCircle, 99)
+    local glassStroke = applyStroke(glassCircle, DEFAULT_THEME.TextDim, 1.5, 0)
+
+    local glassHandle = Instance.new("Frame")
+    glassHandle.Size = UDim2.new(0, 6, 0, 2)
+    glassHandle.Position = UDim2.new(0, 10, 0, 12)
+    glassHandle.Rotation = 45
+    glassHandle.BackgroundColor3 = DEFAULT_THEME.TextDim
+    glassHandle.BorderSizePixel = 0
+    glassHandle.Parent = searchIcon
+    applyCorner(glassHandle, 2)
 
     local searchInput = Instance.new("TextBox")
 
@@ -802,7 +819,7 @@ return function(opts)
 
         mTitle.Font = Enum.Font.GothamBold
 
-        mTitle.Text = "Unknown Hub ? Global Update Log"
+        mTitle.Text = "Unknown Hub  |  Updates & Fixes"
 
         mTitle.TextColor3 = primaryTheme
 
@@ -820,7 +837,7 @@ return function(opts)
 
         mClose.BackgroundColor3 = DEFAULT_THEME.Card
 
-        mClose.Text = "?"
+        mClose.Text = "X"
 
         mClose.TextColor3 = DEFAULT_THEME.TextSecondary
 
@@ -887,7 +904,7 @@ return function(opts)
 
             vLabel.Font = Enum.Font.GothamBold
 
-            vLabel.Text = ver .. "  ?  " .. date
+            vLabel.Text = ver .. "  |  " .. date
 
             vLabel.TextColor3 = primaryTheme
 
@@ -908,7 +925,7 @@ return function(opts)
 
                 b.Font = Enum.Font.Gotham
 
-                b.Text = "? " .. text
+                b.Text = "•  " .. text
 
                 b.TextColor3 = DEFAULT_THEME.TextSecondary
 
@@ -920,30 +937,17 @@ return function(opts)
             end
         end
 
-        addLogCard("V2.5.0", "November 2026", {
-
-            "Autonomous 1-100 DOORS Completer with Room 50 & 100 auto-solvers",
-
-            "Universal Configuration System: Save/Load profiles to disk",
-
-            "Real-Time Header Search Bar across all categories",
-
-            "Universal 2D Entity Rounded Corner ESP Library with C++ physics welds",
-
-            "Anti-Halt full neutralization & Anti-Screech camera shake filter",
-
-            "Autonomous Rush & Entity Altitude Safe Phase (+35 studs)"
-
+        addLogCard("V3.0.0", "Current Build", {
+            "Unified UnknownESP library across games with clean tags & highlights",
+            "Cross-tab global Search Bar, resizable UI corner & theme-synced buttons",
+            "Medved: Gun & Boo-Boo auto-farm polish + Pages server-verified collector",
+            "DOORS: Native crouch/standing collision fix & 3D Rounded Cube ESP"
         })
 
-        addLogCard("V2.4.0", "October 2026", {
-
-            "Autonomous Knobs Farm integrated with native Fly Noclip",
-
-            "Auto Death Farm 24/7 background worker added",
-
-            "First-Person camera & head alignment fix (zero body clipping)"
-
+        addLogCard("V2.5.0", "Previous Update", {
+            "Autonomous 1-100 DOORS engine + Config Profile manager",
+            "Live theme presets & custom RGB palette synchronization",
+            "Smart teleport anti-rubberband & Fly Noclip wall sub-stepping"
         })
     end
 
@@ -953,9 +957,9 @@ return function(opts)
 
     updatesBtn.Name = "UpdatesButton"
 
-    updatesBtn.Size = UDim2.new(0, 62, 0, 24)
+    updatesBtn.Size = UDim2.new(0, 68, 0, 24)
 
-    updatesBtn.Position = UDim2.new(1, -134, 0.5, -12)
+    updatesBtn.Position = UDim2.new(1, -140, 0.5, -12)
 
     updatesBtn.BackgroundColor3 = DEFAULT_THEME.Card
 
@@ -963,7 +967,7 @@ return function(opts)
 
     updatesBtn.Font = Enum.Font.GothamBold
 
-    updatesBtn.Text = "? Logs"
+    updatesBtn.Text = "Updates"
 
     updatesBtn.TextColor3 = primaryTheme
 
@@ -973,58 +977,103 @@ return function(opts)
 
     applyCorner(updatesBtn, 6)
 
-    applyStroke(updatesBtn, primaryTheme, 1, 0.4)
+    local updatesStroke = applyStroke(updatesBtn, primaryTheme, 1, 0.35)
+    registerThemeUpdater(function(c)
+        updatesBtn.TextColor3 = c
+        if updatesStroke then updatesStroke.Color = c end
+    end)
 
     updatesBtn.MouseButton1Click:Connect(showUpdateLogModal)
 
     -- Hub.ShowUpdateLog assigned below after Hub table creation
 
-    local function applyGlobalFilter()
+    local searchOriginalParents = {}
+    local searchPage = nil
 
+    local function ensureSearchPage()
+        if searchPage and searchPage.Parent then return searchPage end
+        searchPage = Instance.new("ScrollingFrame")
+        searchPage.Name = "Page_GlobalSearch"
+        searchPage.Size = UDim2.new(1, 0, 1, 0)
+        searchPage.BackgroundTransparency = 1
+        searchPage.BorderSizePixel = 0
+        searchPage.ScrollBarThickness = 3
+        searchPage.ScrollBarImageColor3 = primaryTheme
+        searchPage.Visible = false
+        searchPage.Parent = contentArea
+
+        local pad = Instance.new("UIPadding")
+        pad.PaddingTop = UDim.new(0, 12)
+        pad.PaddingBottom = UDim.new(0, 14)
+        pad.PaddingLeft = UDim.new(0, 14)
+        pad.PaddingRight = UDim.new(0, 16)
+        pad.Parent = searchPage
+
+        local lay = Instance.new("UIListLayout")
+        lay.Padding = UDim.new(0, 8)
+        lay.SortOrder = Enum.SortOrder.LayoutOrder
+        lay.Parent = searchPage
+        lay:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+            searchPage.CanvasSize = UDim2.new(0, 0, 0, lay.AbsoluteContentSize.Y + 24)
+        end)
+        return searchPage
+    end
+
+    local function restoreSearchItems()
+        for card, info in pairs(searchOriginalParents) do
+            if card and info.Parent and info.Parent.Parent then
+                card.Parent = info.Parent
+                card.LayoutOrder = info.LayoutOrder or 0
+                card.Visible = true
+            end
+        end
+        table.clear(searchOriginalParents)
+    end
+
+    local function applyGlobalFilter()
         local q = searchInput.Text:lower():gsub("^%s*(.-)%s*$", "%1")
+        local sp = ensureSearchPage()
 
         if q == "" then
+            restoreSearchItems()
+            sp.Visible = false
+            for _, t in ipairs(tabs) do
+                if t.Page then
+                    t.Page.Visible = (t == activeTab)
+                end
+            end
             for _, elem in ipairs(registeredElements) do
                 if elem.Card and elem.Card.Parent then
                     elem.Card.Visible = true
                 end
             end
-
             for _, sec in ipairs(registeredSections) do
                 if sec.Container and sec.Container.Parent then
                     sec.Container.Visible = true
                 end
             end
-
             return
         end
 
-        local visibleCountByParent = {}
+        restoreSearchItems()
+        for _, t in ipairs(tabs) do
+            if t.Page then t.Page.Visible = false end
+        end
+        sp.Visible = true
 
+        local order = 1
         for _, elem in ipairs(registeredElements) do
             if elem.Card and elem.Card.Parent then
                 local matches = (elem.Title:lower():find(q, 1, true) ~= nil)
-
-                elem.Card.Visible = matches
-
                 if matches then
-                    local p = elem.Card.Parent
-
-                    visibleCountByParent[p] = (visibleCountByParent[p] or 0) + 1
-                end
-            end
-        end
-
-        for _, sec in ipairs(registeredSections) do
-            if sec.Container and sec.Container.Parent then
-                local secTitleMatches = (sec.Title:lower():find(q, 1, true) ~= nil)
-
-                local p = sec.Container.Parent
-
-                if secTitleMatches then
-                    sec.Container.Visible = true
-                else
-                    sec.Container.Visible = (visibleCountByParent[p] ~= nil and visibleCountByParent[p] > 0)
+                    searchOriginalParents[elem.Card] = {
+                        Parent = elem.Card.Parent,
+                        LayoutOrder = elem.Card.LayoutOrder
+                    }
+                    elem.Card.Parent = sp
+                    elem.Card.LayoutOrder = order
+                    elem.Card.Visible = true
+                    order = order + 1
                 end
             end
         end
@@ -1142,7 +1191,7 @@ return function(opts)
 
     closeBtn.Font = Enum.Font.GothamBold
 
-    closeBtn.Text = "✕"
+    closeBtn.Text = "X"
 
     closeBtn.TextColor3 = DEFAULT_THEME.TextSecondary
 
@@ -1185,6 +1234,62 @@ return function(opts)
     contentArea.BackgroundTransparency = 1
 
     contentArea.ClipsDescendants = true
+
+    -- Spicy Bottom-Right Resize Grip
+    local resizeGrip = Instance.new("TextButton")
+    resizeGrip.Name = "ResizeGrip"
+    resizeGrip.Size = UDim2.new(0, 20, 0, 20)
+    resizeGrip.Position = UDim2.new(1, -22, 1, -22)
+    resizeGrip.BackgroundTransparency = 1
+    resizeGrip.Text = ""
+    resizeGrip.AutoButtonColor = false
+    resizeGrip.ZIndex = 20
+    resizeGrip.Parent = mainFrame
+
+    local gripBars = {}
+    for idx = 1, 3 do
+        local bar = Instance.new("Frame")
+        bar.Size = UDim2.new(0, 4 + idx * 4, 0, 2)
+        bar.Position = UDim2.new(1, -(6 + idx * 3), 1, -(4 + (3 - idx) * 4))
+        bar.Rotation = -45
+        bar.BackgroundColor3 = primaryTheme
+        bar.BackgroundTransparency = 0.25
+        bar.BorderSizePixel = 0
+        bar.ZIndex = 21
+        bar.Parent = resizeGrip
+        applyCorner(bar, 2)
+        table.insert(gripBars, bar)
+    end
+    registerThemeUpdater(function(c)
+        for _, bar in ipairs(gripBars) do
+            bar.BackgroundColor3 = c
+        end
+    end)
+
+    local isResizing = false
+    local resizeStart = nil
+    local resizeOrigSize = nil
+    resizeGrip.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            isResizing = true
+            resizeStart = input.Position
+            resizeOrigSize = Vector2.new(winWidth, winHeight)
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if isResizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - resizeStart
+            winWidth = math.clamp(math.floor(resizeOrigSize.X + delta.X), 520, 1120)
+            winHeight = math.clamp(math.floor(resizeOrigSize.Y + delta.Y), 360, 820)
+            mainFrame.Size = UDim2.new(0, winWidth, 0, winHeight)
+            shadow.Size = UDim2.new(0, winWidth + 44, 0, winHeight + 44)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            isResizing = false
+        end
+    end)
 
     contentArea.Parent = mainFrame
 
@@ -1335,8 +1440,15 @@ return function(opts)
     end
 
     closeBtn.MouseButton1Click:Connect(function()
-
-        setGuiVisible(false)
+        showWarning(
+            "Close Unknown Hub?",
+            "Are you sure you want to close and unload Unknown Hub? All active toggles will stop.",
+            "Close Hub",
+            "Cancel",
+            function()
+                Hub.destroy()
+            end
+        )
     end)
 
     -- Keybind rebinding
@@ -2746,25 +2858,27 @@ return function(opts)
         local btnGrad
 
         if isGold then
-            -- Iconic Blox Fruits Golden Bevel Action Button
+            -- Theme-Synced Gradient Action Button
+            local function styleThemeButton(c)
+                local topC = c:Lerp(Color3.new(1, 1, 1), 0.14)
+                local botC = c:Lerp(Color3.new(0, 0, 0), 0.28)
+                card.BackgroundColor3 = botC
+                if stroke then stroke.Color = c:Lerp(Color3.new(1, 1, 1), 0.22) end
+                if btnGrad then
+                    btnGrad.Color = ColorSequence.new({
+                        ColorSequenceKeypoint.new(0, topC),
+                        ColorSequenceKeypoint.new(1, botC)
+                    })
+                end
+            end
 
-            card.BackgroundColor3 = DEFAULT_THEME.GoldBottom
-
-            stroke = applyStroke(card, DEFAULT_THEME.GoldStroke, 1.5, 0)
-
+            card.BackgroundColor3 = primaryTheme
+            stroke = applyStroke(card, primaryTheme, 1.3, 0.1)
             btnGrad = Instance.new("UIGradient")
-
-            btnGrad.Color = ColorSequence.new({
-
-                ColorSequenceKeypoint.new(0, DEFAULT_THEME.GoldTop),
-
-                ColorSequenceKeypoint.new(1, DEFAULT_THEME.GoldBottom)
-
-            })
-
             btnGrad.Rotation = 90
-
             btnGrad.Parent = card
+            styleThemeButton(primaryTheme)
+            registerThemeUpdater(styleThemeButton)
         else
             card.BackgroundColor3 = DEFAULT_THEME.Card
 
@@ -5162,11 +5276,42 @@ return function(opts)
 
         applyStroke(modalBox, DEFAULT_THEME.Stroke, 1, 0.2)
 
+        local warnBadge = Instance.new("Frame")
+        warnBadge.Size = UDim2.new(0, 30, 0, 30)
+        warnBadge.Position = UDim2.new(0, 14, 0, 12)
+        warnBadge.BackgroundColor3 = Color3.fromRGB(245, 165, 35)
+        warnBadge.BorderSizePixel = 0
+        warnBadge.Parent = modalBox
+        applyCorner(warnBadge, 8)
+        applyStroke(warnBadge, Color3.fromRGB(255, 220, 120), 1.5, 0.15)
+
+        local warnText = Instance.new("TextLabel")
+        warnText.Size = UDim2.new(1, 0, 1, 0)
+        warnText.BackgroundTransparency = 1
+        warnText.Font = Enum.Font.GothamBold
+        warnText.Text = "!"
+        warnText.TextColor3 = Color3.fromRGB(20, 15, 10)
+        warnText.TextSize = 18
+        warnText.Parent = warnBadge
+
+        -- Shake & rotate warning icon every 2.5 seconds while modal is open
+        task.spawn(function()
+            while modalOverlay and modalOverlay.Parent do
+                task.wait(2.4)
+                if not modalOverlay or not modalOverlay.Parent then break end
+                for _, rot in ipairs({-12, 12, -9, 9, -5, 5, 0}) do
+                    if not warnBadge or not warnBadge.Parent then break end
+                    tween(warnBadge, TweenInfo.new(0.055, Enum.EasingStyle.Quad), { Rotation = rot })
+                    task.wait(0.055)
+                end
+            end
+        end)
+
         local mTitle = Instance.new("TextLabel")
 
-        mTitle.Size = UDim2.new(1, -28, 0, 24)
+        mTitle.Size = UDim2.new(1, -66, 0, 24)
 
-        mTitle.Position = UDim2.new(0, 14, 0, 14)
+        mTitle.Position = UDim2.new(0, 52, 0, 15)
 
         mTitle.BackgroundTransparency = 1
 
@@ -5658,7 +5803,7 @@ return function(opts)
         closeBtn.Position = UDim2.new(1, -24, 0.5, -10)
         closeBtn.BackgroundTransparency = 1
         closeBtn.Font = Enum.Font.GothamBold
-        closeBtn.Text = "✕"
+        closeBtn.Text = "X"
         closeBtn.TextColor3 = Color3.fromRGB(200, 100, 100)
         closeBtn.TextSize = 12
         closeBtn.ZIndex = 103
@@ -5847,80 +5992,10 @@ return function(opts)
     local function ensureSettingsTab()
 
         if settingsPage then return end
-        settingsPage = createTab("Settings", { Icon = "⚙", Size = 16 })
+        settingsPage = createTab("Settings", { Icon = "Settings", Size = 12 })
 
-        -- Section 0: Configuration Profiles Manager
-        createSection(settingsPage, "📁 Configuration Profiles")
-
-        local configDropdown = nil
-        local selectedConfig = "default"
-        local newConfigNameInput = ""
-
-        local function getAvailableConfigs()
-            local list = Hub.ListConfigs()
-            if not list or #list == 0 then
-                return { "default" }
-            end
-            return list
-        end
-
-        local initialConfigs = getAvailableConfigs()
-        selectedConfig = initialConfigs[1] or "default"
-
-        configDropdown = createDropdown(settingsPage, "Config Profile", initialConfigs, selectedConfig, function(chosen)
-            selectedConfig = chosen
-        end)
-
-        createButton(settingsPage, "📥 Load Selected Config", function()
-            Hub.LoadConfig(selectedConfig)
-        end)
-
-        createButton(settingsPage, "💾 Overwrite Selected Config", function()
-            Hub.SaveConfig(selectedConfig)
-            local refreshed = getAvailableConfigs()
-            if configDropdown and configDropdown.Refresh then
-                configDropdown:Refresh(refreshed)
-            end
-        end)
-
-        createButton(settingsPage, "🗑️ Delete Selected Config", function()
-            Hub.DeleteConfig(selectedConfig)
-            local refreshed = getAvailableConfigs()
-            selectedConfig = refreshed[1] or "default"
-            if configDropdown and configDropdown.Refresh then
-                configDropdown:Refresh(refreshed)
-                configDropdown:Set(selectedConfig)
-            end
-        end)
-
-        createTextBox(settingsPage, "New Config Name", "", function(text)
-            newConfigNameInput = text or ""
-        end)
-
-        createButton(settingsPage, "➕ Save as New Config", function()
-            local targetName = (newConfigNameInput and newConfigNameInput ~= "") and newConfigNameInput or "new_config"
-            Hub.SaveConfig(targetName)
-            local refreshed = getAvailableConfigs()
-            selectedConfig = targetName
-            if configDropdown and configDropdown.Refresh then
-                configDropdown:Refresh(refreshed)
-                configDropdown:Set(selectedConfig)
-            end
-        end)
-
-        createButton(settingsPage, "🔄 Refresh Config List", function()
-            local refreshed = getAvailableConfigs()
-            selectedConfig = refreshed[1] or "default"
-            if configDropdown and configDropdown.Refresh then
-                configDropdown:Refresh(refreshed)
-                configDropdown:Set(selectedConfig)
-            end
-            sendNotification("Configuration", "Config list refreshed (" .. #refreshed .. " found)", 2)
-        end)
-
-        -- Section 1: Appearance & UI
-
-        createSection(settingsPage, "🎨 UI & Theme Customization")
+        -- Section 1: Theme & Appearance (Clean, Organized)
+        createSection(settingsPage, "Appearance & Theme")
 
         local themePresets = {
             "Emerald Green (Default)",
@@ -5946,108 +6021,120 @@ return function(opts)
             ["Midnight Cyber"] = Color3.fromRGB(120, 110, 255),
         }
 
-        createDropdown(settingsPage, "🎨 Theme Presets", themePresets, "Emerald Green (Default)", function(chosenName)
+        createDropdown(settingsPage, "Theme Preset", themePresets, "Emerald Green (Default)", function(chosenName)
             if themePresetMap[chosenName] then
                 setAccentColor(themePresetMap[chosenName])
                 sendNotification("Theme", "Theme switched to " .. tostring(chosenName), 2)
             end
         end)
 
-        -- Fully Customizable RGB Palette & ColorPicker
-
-        createColorPicker(settingsPage, "Custom Theme Color (RGB Palette)", primaryTheme, function(chosenColor)
-
+        createColorPicker(settingsPage, "Custom Accent Color", primaryTheme, function(chosenColor)
             setAccentColor(chosenColor)
         end)
 
-        createButton(settingsPage, "Reset Window Position", function()
-
-            mainFrame.Position = UDim2.new(0.5, -math.floor(winWidth / 2), 0.5, -math.floor(winHeight / 2))
-
-            sendNotification("Settings", "Window position centered.", 2)
-        end)
-
-        createSlider(settingsPage, "Background Transparency", 0, 50, 0, "%", function(pct)
-
+        createSlider(settingsPage, "Window Transparency", 0, 50, 0, "%", function(pct)
             local trans = pct / 100
-
             mainFrame.BackgroundTransparency = trans
-
             sidebar.BackgroundTransparency = trans
         end)
 
-        -- Section 2: Session & Connectivity
+        -- Section 2: Configuration Profiles
+        createSection(settingsPage, "Configuration Profiles")
 
-        createSection(settingsPage, "🌐 Session Management")
+        local configDropdown = nil
+        local selectedConfig = "default"
+        local newConfigNameInput = ""
+
+        local function getAvailableConfigs()
+            local list = Hub.ListConfigs()
+            if not list or #list == 0 then
+                return { "default" }
+            end
+            return list
+        end
+
+        local initialConfigs = getAvailableConfigs()
+        selectedConfig = initialConfigs[1] or "default"
+
+        configDropdown = createDropdown(settingsPage, "Config Profile", initialConfigs, selectedConfig, function(chosen)
+            selectedConfig = chosen
+        end)
+
+        createTextBox(settingsPage, "New Config Name", "", function(text)
+            newConfigNameInput = text or ""
+        end)
+
+        createButton(settingsPage, "Load Selected Config", function()
+            Hub.LoadConfig(selectedConfig)
+        end)
+
+        createButton(settingsPage, "Save / Overwrite Config", function()
+            local targetName = (newConfigNameInput and newConfigNameInput ~= "") and newConfigNameInput or selectedConfig
+            Hub.SaveConfig(targetName)
+            local refreshed = getAvailableConfigs()
+            selectedConfig = targetName
+            if configDropdown and configDropdown.Refresh then
+                configDropdown:Refresh(refreshed)
+                configDropdown:Set(selectedConfig)
+            end
+        end)
+
+        createButton(settingsPage, "Delete Selected Config", function()
+            Hub.DeleteConfig(selectedConfig)
+            local refreshed = getAvailableConfigs()
+            selectedConfig = refreshed[1] or "default"
+            if configDropdown and configDropdown.Refresh then
+                configDropdown:Refresh(refreshed)
+                configDropdown:Set(selectedConfig)
+            end
+        end, { style = "dark" })
+
+        -- Section 3: Window & Session
+        createSection(settingsPage, "Window & Session")
+
+        createButton(settingsPage, "Center Window Position", function()
+            mainFrame.Position = UDim2.new(0.5, -math.floor(winWidth / 2), 0.5, -math.floor(winHeight / 2))
+            sendNotification("Settings", "Window position centered.", 2)
+        end, { style = "dark" })
 
         createButton(settingsPage, "Rejoin Current Server", function()
-
             pcall(function()
-
                 if #Players:GetPlayers() <= 1 then
                     LocalPlayer:Kick("\n[Unknown Hub] Rejoining server...")
-
                     task.wait()
-
                     TeleportService:Teleport(game.PlaceId, LocalPlayer)
                 else
                     TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer)
                 end
             end)
-        end)
+        end, { style = "dark" })
 
-        createButton(settingsPage, "Server Hop (Next Public Server)", function()
-
+        createButton(settingsPage, "Server Hop (New Public Server)", function()
             sendNotification("Server Hop", "Searching for an active server...", 2.5)
-
             task.spawn(function()
-
                 local placeId = game.PlaceId
-
                 local ok, res = pcall(function()
-
                     return HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. placeId .. "/servers/Public?sortOrder=Asc&limit=100"))
                 end)
-
                 if ok and res and res.data then
                     for _, srv in ipairs(res.data) do
                         if srv.playing and srv.maxPlayers and srv.playing < srv.maxPlayers and srv.id ~= game.JobId then
                             pcall(function()
-
                                 TeleportService:TeleportToPlaceInstance(placeId, srv.id, LocalPlayer)
                             end)
-
                             return
                         end
                     end
                 end
-
                 pcall(function() TeleportService:Teleport(placeId, LocalPlayer) end)
             end)
-        end)
+        end, { style = "dark" })
 
-        createButton(settingsPage, "Copy Community Invite Link", function()
-
-            local link = "https://discord.gg/unknownhub"
-
-            local copier = type(setclipboard) == "function" and setclipboard or (type(toclipboard) == "function" and toclipboard or nil)
-
-            if copier then
-                pcall(copier, link)
-
-                sendNotification("Copied", "Discord invite copied to clipboard!", 2)
-            else
-                sendNotification("Notice", link, 4)
-            end
-        end)
-
-        createButton(settingsPage, "Safe Unload & Teardown Hub", function()
-
-            showWarning("Unload Unknown Hub", "Are you sure you want to unload the hub and stop all active features?", "Unload", "Cancel", function()
-
+        createButton(settingsPage, "Unload Unknown Hub", function()
+            showWarning("Close Unknown Hub?", "Are you sure you want to unload the hub and stop all active features?", "Close Hub", "Cancel", function()
                 Hub.destroy()
             end)
-        end)
+        end, { style = "dark" })
     end
 
     -- Automatically attach Settings tab when loading completes or on deferral
