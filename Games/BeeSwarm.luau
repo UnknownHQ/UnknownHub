@@ -133,11 +133,11 @@ local homeStatLabels = {}
 
 -- 2. Farming
 local AutoFarmState = false
-local AutoDigState = false
+local AutoDigState = true
 local PacketDigState = false
 local PacketDigSpeed = 1.0
-local AutoSprinklersState = false
-local SelectedFarmField = "Sunflower Field"
+local AutoSprinklersState = true
+local SelectedFarmField = "Pine Tree Forest"
 local SelectedFarmField2 = "None"
 local SelectedFarmField3 = "None"
 local FieldIntervalMinutes = 10
@@ -170,11 +170,11 @@ local SelectedFarmSettings = {
     ["Farm Duped Tokens"] = true,
     ["Smiley Token Wait Duration"] = 4,
     ["Farm Fires"] = false,
-    ["Farm Fireflies"] = false,
+    ["Farm Fireflies"] = true,
     ["Farm Fuzz Bombs"] = true,
     ["Farm Leaves"] = false,
     ["Farm Marks"] = false,
-    ["Farm Meteor Showers"] = false,
+    ["Farm Meteor Showers"] = true,
     ["Farm Precise"] = true,
     ["Farm Precise Mark"] = true,
     ["Track Precise"] = false,
@@ -209,8 +209,8 @@ local SelectedDupedTokens = { ["Baby Love"] = true, ["Fuzz Bombs"] = true }
 local ConvertSettings = {
     ConvertHoney = true,
     ConvertHoneyAt = 100,
-    ConvertHiveBalloon = false,
-    ConvertBalloonAt = 30,
+    ConvertHiveBalloon = true,
+    ConvertBalloonAt = 45,
     WaitBeforeConverting = false,
     WaitTimeToConvert = 15,
     StandInPrecise = true,
@@ -278,11 +278,11 @@ local SproutSettings = {
 }
 
 local PuffshroomSettings = {
-    FarmPuffshrooms = false,
+    FarmPuffshrooms = true,
     HighLevelPriority = true,
-    Maintain100xBlessing = false,
+    Maintain100xBlessing = true,
     MinLevel = 1,
-    MaxLevel = 15,
+    MaxLevel = 13,
     MinTime = 30,
     MinRarity = "Common",
     AllowedFields = {},
@@ -329,8 +329,8 @@ local BossSettings = {
     AutoKillKingBeetle = false,
     AutoKingBeetleAmulet = false,
     AutoKeepOldAmulet = false,
-    KillCrab = false,
-    CrabMethod = "Walk", -- "Walk", "Tween"
+    KillCrab = true,
+    CrabMethod = "Tween", -- "Walk", "Tween"
     AutoCrabOil = false,
     KillMondoChick = true,
     LootMondo = true,
@@ -417,10 +417,10 @@ local RepeatableQuestBears = {
 }
 
 local QuestFieldSettings = {
-    BestBlueField = "Blue Flower Field",
-    BestRedField = "Mushroom Field",
-    BestWhiteField = "Sunflower Field",
-    GooMethod = "Gumdrops",
+    BestBlueField = "Pine Tree Forest",
+    BestRedField = "Pepper Patch",
+    BestWhiteField = "Coconut Field",
+    GooMethod = "Passive",
 }
 
 local QuestTaskFilters = {
@@ -614,7 +614,7 @@ local RBCSettings = {
 -- 8. Webhook
 local WebhookSettings = {
     Enabled = true,
-    URL = "https://discord.com/api/webhooks/1546874178391515298/pFNb5b0moAaijqIILkO_orgHQnOnZmYuVwKiVszBPtY9tIEolBqPPEAgYqRzbAHULmXQ",
+    URL = "https://discord.com/api/webhooks/1427245602193936444/qMG_diBk5pNbdKUAhCa8RMcjdLJ1NZH9GnEbDAw5rN8_DPa6Sy9_0x3Y2pQMLBSgwR38",
     IntervalMinutes = 5,
     LastSentTick = 0,
     GraphEnabled = false,
@@ -2556,6 +2556,218 @@ end)
 -- =========================================================================
 -- TAB 9: CONFIG
 -- =========================================================================
+Hub.CreateSection(configPage, "📂 Configs & Atlas Importer")
+local selectedAtlasFile = "atlas/Main config (High-Tier).json"
+local function getAvailableAtlasConfigs()
+    local list = {}
+    local seen = {}
+    local function addFile(path)
+        local norm = tostring(path):gsub("\\", "/")
+        if not seen[norm] then
+            seen[norm] = true
+            table.insert(list, norm)
+        end
+    end
+    addFile("atlas/Main config (High-Tier).json")
+    if listfiles then
+        pcall(function()
+            for _, f in ipairs(listfiles("atlas")) do
+                if tostring(f):lower():find("%.json$") then addFile(f) end
+            end
+        end)
+        pcall(function()
+            for _, f in ipairs(listfiles("")) do
+                local lower = tostring(f):lower()
+                if lower:find("atlas") and lower:find("%.json$") and not lower:find("cache") then
+                    addFile(f)
+                end
+            end
+        end)
+    end
+    return list
+end
+
+local function applyAtlasConfigFile(path)
+    if not readfile or not isfile then
+        Hub.Notify("Atlas Loader", "Executor file API unavailable", 3)
+        return false
+    end
+    local targetPath = path
+    if not isfile(targetPath) and isfile("atlas/" .. tostring(path):match("([^/\\]+)$")) then
+        targetPath = "atlas/" .. tostring(path):match("([^/\\]+)$")
+    end
+    if not isfile(targetPath) then
+        Hub.Notify("Atlas Loader", "File not found: " .. tostring(path), 3)
+        return false
+    end
+    local ok, data = pcall(function()
+        return HttpService:JSONDecode(readfile(targetPath))
+    end)
+    if not ok or type(data) ~= "table" then
+        Hub.Notify("Atlas Loader", "Failed to parse JSON config", 3)
+        return false
+    end
+    if type(data.autofarm) == "table" then
+        local af = data.autofarm
+        if af.field1 then SelectedFarmField = af.field1 end
+        if af.field2 then SelectedFarmField2 = af.field2 end
+        if af.field3 then SelectedFarmField3 = af.field3 end
+        if af.fieldinterval then FieldIntervalMinutes = af.fieldinterval end
+        if af.autodig ~= nil then AutoDigState = af.autodig end
+        if af.autosprinkler ~= nil then AutoSprinklersState = af.autosprinkler end
+        if af.pattern then NatroPatterns.Pattern = af.pattern end
+        if af.patternstart then NatroPatterns.Start = af.patternstart end
+        if af.sprinklerpos then NatroPatterns.SprinklerPosition = af.sprinklerpos end
+        if af.farmposition then SelectedFarmSettings["Farm Near Position"] = af.farmposition end
+        if af.autopopstar ~= nil then SelectedFarmSettings["Auto Pop Star"] = af.autopopstar end
+        if af.autoscorchingstar ~= nil then SelectedFarmSettings["Auto Scorching Star"] = af.autoscorchingstar end
+        if af.farmpetals ~= nil then SelectedFarmSettings["Farm Petals"] = af.farmpetals end
+        if af.farmcoconuts ~= nil then SelectedFarmSettings["Farm Coconuts"] = af.farmcoconuts end
+        if af.farmcombococonuts ~= nil then SelectedFarmSettings["Farm Combo Coconuts"] = af.farmcombococonuts end
+        if af.farmdupedtokens ~= nil then SelectedFarmSettings["Farm Duped Tokens"] = af.farmdupedtokens end
+        if af.farmfireflies ~= nil then SelectedFarmSettings["Farm Fireflies"] = af.farmfireflies end
+        if af.farmfuzzbombs ~= nil then SelectedFarmSettings["Farm Fuzz Bombs"] = af.farmfuzzbombs end
+        if af.farmmeteorshowers ~= nil then SelectedFarmSettings["Farm Meteor Showers"] = af.farmmeteorshowers end
+        if af.farmprecise ~= nil then SelectedFarmSettings["Farm Precise"] = af.farmprecise end
+        if af.farmprecisemark ~= nil then SelectedFarmSettings["Farm Precise Mark"] = af.farmprecisemark end
+        if af.farmpuppyball ~= nil then SelectedFarmSettings["Farm Puppy Ball"] = af.farmpuppyball end
+        if af.farmshowers ~= nil then SelectedFarmSettings["Farm Showers"] = af.farmshowers end
+        if af.precisemin then SelectedFarmSettings["Min Time Left Precise"] = af.precisemin end
+        if af.smileytime then SelectedFarmSettings["Smiley Token Wait Duration"] = af.smileytime end
+        if af.badgep then BadgesSettings.Priority = af.badgep end
+    end
+    if type(data.convert) == "table" then
+        local c = data.convert
+        if c.convertHoney ~= nil then ConvertSettings.ConvertHoney = c.convertHoney end
+        if c.convertHoneyAt then ConvertSettings.ConvertHoneyAt = c.convertHoneyAt end
+        if c.convertHiveBalloon ~= nil then ConvertSettings.ConvertHiveBalloon = c.convertHiveBalloon end
+        if c.convertHiveBalloonAt then ConvertSettings.ConvertBalloonAt = c.convertHiveBalloonAt end
+        if c.standInPrecise ~= nil then ConvertSettings.StandInPrecise = c.standInPrecise end
+        if c.standInPreciseAt then ConvertSettings.StandInPreciseAt = c.standInPreciseAt end
+        if c.coconutAt then ConvertSettings.CoconutAt = c.coconutAt end
+        if c.timeToWait then ConvertSettings.WaitTimeToConvert = c.timeToWait end
+        if c.defaultMask then ConvertSettings.DefaultMask = c.defaultMask end
+    end
+    if type(data.combat) == "table" then
+        local cb = data.combat
+        if cb.killmondochick ~= nil then BossSettings.KillMondoChick = cb.killmondochick end
+        if cb.mondoprep ~= nil then BossSettings.PrepareMondoChick = cb.mondoprep end
+        if cb.mondopreptime then BossSettings.MondoTimeBeforeSpawn = cb.mondopreptime end
+        if cb.mondochicktime then BossSettings.MondoChickTime = cb.mondochicktime end
+        if cb.lootmondo ~= nil then BossSettings.LootMondo = cb.lootmondo end
+        if cb.killcrab ~= nil then BossSettings.KillCrab = cb.killcrab end
+        if cb.crabmethod then BossSettings.CrabMethod = cb.crabmethod end
+        if cb.craboil ~= nil then BossSettings.AutoCrabOil = cb.craboil end
+        if cb.killtunnelbear ~= nil then BossSettings.AutoKillTunnelBear = cb.killtunnelbear end
+        if cb.killkingbeetle ~= nil then BossSettings.AutoKillKingBeetle = cb.killkingbeetle end
+        if cb.snail ~= nil then BossSettings.KillStumpSnail = cb.snail end
+        if cb.killcommando ~= nil then BossSettings.KillCommandoChick = cb.killcommando end
+        if cb.commandoshell ~= nil then BossSettings.CommandoSafeSpot = cb.commandoshell end
+        if cb.killwindy ~= nil then BossSettings.KillWindyBee = cb.killwindy end
+        if cb.avoidmobs ~= nil then MonsterKills["Avoid Mobs"] = cb.avoidmobs end
+        if cb.killAphid ~= nil then MonsterKills["Aphid"] = cb.killAphid end
+        if cb.killvicious ~= nil then BossSettings.KillViciousBee = cb.killvicious end
+    end
+    if type(data.autoquest) == "table" then
+        local aq = data.autoquest
+        if aq.bestbluefield then QuestFieldSettings.BestBlueField = aq.bestbluefield end
+        if aq.bestredfield then QuestFieldSettings.BestRedField = aq.bestredfield end
+        if aq.bestwhitefield then QuestFieldSettings.BestWhiteField = aq.bestwhitefield end
+        if aq.goomethod then QuestFieldSettings.GooMethod = aq.goomethod end
+        if type(aq.claim2) == "table" then
+            for k, v in pairs(aq.claim2) do AutoClaimBears[k] = v end
+        end
+        if aq.pollen ~= nil then QuestTaskFilters["Farm Pollen"] = aq.pollen end
+        if aq.goo ~= nil then QuestTaskFilters["Farm Goo"] = aq.goo end
+        if aq.mobs ~= nil then QuestTaskFilters["Farm Mobs"] = aq.mobs end
+        if aq.puffshrooms ~= nil then QuestTaskFilters["Farm Puffshrooms"] = aq.puffshrooms end
+        if aq.blooms ~= nil then QuestTaskFilters["Farm Blooms"] = aq.blooms end
+        if aq.memorymatch ~= nil then QuestTaskFilters["Do Memory Match"] = aq.memorymatch end
+        if aq.ragetokens ~= nil then QuestTaskFilters["Farm Rage Tokens"] = aq.ragetokens end
+    end
+    if type(data.face) == "table" then
+        if data.face.method then FaceSettings.FaceMethod = data.face.method end
+        if data.face.sldirection then FaceSettings.ShiftLockDirection = data.face.sldirection end
+    end
+    if type(data.vars) == "table" then
+        local vr = data.vars
+        if vr.movement then ConfigSettings.MovementMethod = vr.movement end
+        if vr.walkspeedenabled ~= nil then ConfigSettings.EnableWalkSpeed = vr.walkspeedenabled end
+        if vr.walkspeed then ConfigSettings.WalkSpeed = vr.walkspeed end
+        if vr.walkspeed2 then ConfigSettings.WalkSpeedMultiplier = vr.walkspeed2 end
+        if vr.tweenspeed then ConfigSettings.TweenSpeed = vr.tweenspeed; TweenSpeed = vr.tweenspeed end
+    end
+    if type(data.sprouts) == "table" then
+        if data.sprouts.enabled ~= nil then SproutSettings.FarmSprouts = data.sprouts.enabled end
+        if data.sprouts.collect ~= nil then SproutSettings.CollectTokens = data.sprouts.collect end
+        if type(data.sprouts.rarity3) == "table" then
+            for k, v in pairs(data.sprouts.rarity3) do SproutSettings.Rarities[k] = v end
+        end
+    end
+    if type(data.puffshrooms) == "table" then
+        local pf = data.puffshrooms
+        if pf.enabled ~= nil then PuffshroomSettings.FarmPuffshrooms = pf.enabled end
+        if pf.highlvlpriority ~= nil then PuffshroomSettings.HighLevelPriority = pf.highlvlpriority end
+        if pf.maintain ~= nil then PuffshroomSettings.Maintain100xBlessing = pf.maintain end
+        if pf.min then PuffshroomSettings.MinLevel = pf.min end
+        if pf.max then PuffshroomSettings.MaxLevel = pf.max end
+        if pf.mintime then PuffshroomSettings.MinTime = pf.mintime end
+        if pf.rarity then PuffshroomSettings.MinRarity = pf.rarity end
+    end
+    if type(data.planters) == "table" and type(data.planters.manual) == "table" then
+        for idx = 1, 3 do
+            local src = data.planters.manual["planter" .. idx]
+            if type(src) == "table" and ManualPlanters[idx] then
+                if src.plant ~= nil then ManualPlanters[idx].AutoPlant = src.plant end
+                if src.harvest ~= nil then ManualPlanters[idx].AutoHarvest = src.harvest end
+                if src.planter then ManualPlanters[idx].Planter = src.planter end
+                if src.field1 then ManualPlanters[idx].Field1 = src.field1 end
+                if src.harvestat then ManualPlanters[idx].HarvestAt = src.harvestat end
+                if src.harvestatpercentage ~= nil then ManualPlanters[idx].HarvestAtPercentage = src.harvestatpercentage end
+            end
+        end
+    end
+    if type(data.webhook) == "table" then
+        if data.webhook.enabled ~= nil then WebhookSettings.Enabled = data.webhook.enabled end
+        if data.webhook.url and data.webhook.url ~= "" then WebhookSettings.URL = data.webhook.url end
+        if data.webhook.interval then WebhookSettings.IntervalMinutes = data.webhook.interval end
+    end
+    if type(data.rbc) == "table" then
+        if data.rbc.preset then RBCSettings.Preset = data.rbc.preset end
+        if data.rbc.minround then RBCSettings.MinRound = data.rbc.minround end
+        if data.rbc.maxround then RBCSettings.MaxRound = data.rbc.maxround end
+        if data.rbc.goldcogmowers ~= nil then RBCSettings.KillGoldCogmowers = data.rbc.goldcogmowers end
+        if data.rbc.trackmobs ~= nil then RBCSettings.TrackMobs = data.rbc.trackmobs end
+    end
+    if type(data.misc) == "table" and data.misc.autorejoin2 ~= nil then
+        DebugSettings.AutoRejoin = data.misc.autorejoin2
+    end
+    if type(data.detected) == "table" and type(data.detected.rares) == "table" then
+        for k, v in pairs(data.detected.rares) do DebugSettings.RaresList[k] = v end
+    end
+    Hub.Notify("Atlas Loader", "Loaded Atlas config: " .. tostring(targetPath) .. " (" .. tostring(SelectedFarmField) .. ")", 4)
+    return true
+end
+
+Hub.CreateDropdown(configPage, "Atlas Config File", getAvailableAtlasConfigs(), selectedAtlasFile, function(v)
+    selectedAtlasFile = v
+end)
+Hub.CreateButton(configPage, "Load Selected Atlas Config", function()
+    applyAtlasConfigFile(selectedAtlasFile)
+end)
+Hub.CreateButton(configPage, "Save UnknownHub Config", function()
+    if Hub.SaveConfig then
+        Hub.SaveConfig("BeeSwarm_Main")
+        Hub.Notify("Config", "Saved BeeSwarm_Main config!", 3)
+    end
+end)
+Hub.CreateButton(configPage, "Load UnknownHub Config", function()
+    if Hub.LoadConfig then
+        Hub.LoadConfig("BeeSwarm_Main")
+        Hub.Notify("Config", "Loaded BeeSwarm_Main config!", 3)
+    end
+end)
+
 Hub.CreateSection(configPage, "⚙️ Movement & Physics")
 Hub.CreateDropdown(configPage, "Movement Method", {"Tween", "Walk"}, ConfigSettings.MovementMethod, function(v) ConfigSettings.MovementMethod = v end)
 Hub.CreateToggle(configPage, "Use Red Cannon", ConfigSettings.UseRedCannon, function(s) ConfigSettings.UseRedCannon = s end)
