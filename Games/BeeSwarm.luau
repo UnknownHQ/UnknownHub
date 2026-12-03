@@ -851,12 +851,12 @@ local function tweenCharacterTo(root, humanoid, destination, speedMultiplier, ea
     setNoclip(true)
 
     local targetCFrame = CFrame.new(destination)
-    if FaceSettings.Direction == "Field Center" and SelectedFarmField then
+    if FaceSettings.FaceCenter and SelectedFarmField then
         local f = FieldsFolder:FindFirstChild(SelectedFarmField)
         if f then
             targetCFrame = CFrame.new(destination, Vector3.new(f.Position.X, destination.Y, f.Position.Z))
         end
-    elseif FaceSettings.Direction == "Camera" and Workspace.CurrentCamera then
+    elseif FaceSettings.FaceMethod == "BodyGyro" and Workspace.CurrentCamera then
         local look = Workspace.CurrentCamera.CFrame.LookVector * Vector3.new(1, 0, 1)
         if look.Magnitude > 0.01 then
             targetCFrame = CFrame.new(destination, destination + look)
@@ -893,6 +893,9 @@ local function getTokenPart(token)
     if token:IsA("BasePart") then return token end
     return token:FindFirstChildWhichIsA("BasePart")
 end
+
+local SelectedTokenExclusions = {}
+local PriorityRanks = {}
 
 local function isExcludedToken(tokenPart)
     if not tokenPart then return true end
@@ -1084,7 +1087,7 @@ local function farmFieldTargets(field, root, humanoid, runId)
     else
         -- High-Efficiency Field Gathering (Fast Flower Sweep when no tokens)
         local safeY = field.Position.Y + 3.2
-        if NatroPatterns.Enabled then
+        if NatroPatterns.UsePattern then
             local t = tick() * 1.5
             local w = (NatroPatterns.Width or 30) * 0.5
             local l = (NatroPatterns.Length or 30) * 0.5
@@ -1426,9 +1429,12 @@ local function getActiveSproutField()
     if not props then return nil end
     for _, child in ipairs(props:GetChildren()) do
         if string.find(child.Name, "Sprout") or child:FindFirstChild("Sprout") then
-            for _, f in ipairs(FieldsFolder:GetChildren()) do
-                if isPositionInField(child.Position or (child:FindFirstChildWhichIsA("BasePart") and child:FindFirstChildWhichIsA("BasePart").Position), f, 4) then
-                    return f
+            local sPos = child:IsA("BasePart") and child.Position or (child:IsA("Model") and child:GetPivot().Position)
+            if sPos then
+                for _, f in ipairs(FieldsFolder:GetChildren()) do
+                    if isPositionInField(sPos, f, 4) then
+                        return f
+                    end
                 end
             end
         end
@@ -1533,7 +1539,7 @@ local function checkAndClaimQuests()
                             if root and hum then
                                 local targetPos = npc:FindFirstChild("Circle") or npc:FindFirstChild("Platform") or npc:FindFirstChildWhichIsA("BasePart")
                                 if targetPos then
-                                    tweenCharacterTo(root, humanoid, targetPos.Position + Vector3.new(0, 3.5, 0))
+                                    tweenCharacterTo(root, hum, targetPos.Position + Vector3.new(0, 3.5, 0))
                                 end
                                 local prompt = npc:FindFirstChildWhichIsA("ProximityPrompt", true)
                                 if prompt and fireproximityprompt then
@@ -2155,6 +2161,7 @@ Hub.CreateToggle(farmingPage, "Autofarm", AutoFarmState, function(s)
             end)
 
             if not ok then
+                warn("[Unknown Hub BSS Autofarm Error]", err)
                 task.wait(0.5)
             else
                 task.wait()
