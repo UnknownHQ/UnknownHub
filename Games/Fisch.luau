@@ -174,10 +174,7 @@ pcall(function()
         LureShakeController._OrigStartMinigame = LureShakeController._OrigStartMinigame or LureShakeController.StartMinigame
         local origStartMinigame = LureShakeController._OrigStartMinigame
         LureShakeController.StartMinigame = function(self, config, ...)
-            if Config.AutoShake and typeof(config) == "table" then
-                -- 2.0x ShakeScale = 125ms internal debounce; UIScale is kept at 1.0 visually in Heartbeat
-                config.ShakeScale = 2.0
-            end
+            -- Leave server-provided ShakeScale untouched so LureShake/Shake timing matches server expectation
             return origStartMinigame(self, config, ...)
         end
     end
@@ -437,10 +434,11 @@ local function executeCast()
     end)
 end
 
--- 2. Constant Auto Shake Engine (140ms cadence synced to 2.0x ShakeScale, button locked to 1.0x visual size)
+-- 2. Constant Auto Shake Engine (260ms cadence: fastest safe rate matching server 0.25s floor)
 local function processShakeMinigame()
     if not Config.AutoShake then return end
     if not isShakingActive() then return end
+    if tick() - lastShakeTick < 0.26 then return end
 
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     local shakeUI = playerGui and playerGui:FindFirstChild("shakeui")
@@ -449,23 +447,17 @@ local function processShakeMinigame()
 
     pcall(function()
         for _, btn in ipairs(safezone:GetChildren()) do
-            if btn:IsA("ImageButton") or btn:IsA("GuiButton") then
-                local uiScale = btn:FindFirstChildOfClass("UIScale")
-                if uiScale and uiScale.Scale > 1.05 then
-                    uiScale.Scale = 1
-                end
-                if btn.Visible and tick() - lastShakeTick >= 0.14 then
-                    lastShakeTick = tick()
-                    local conns = getconnections and getconnections(btn.Activated)
-                    if conns and #conns > 0 then
-                        for _, c in ipairs(conns) do
-                            c:Fire()
-                        end
-                    elseif firesignal then
-                        firesignal(btn.Activated)
+            if (btn:IsA("ImageButton") or btn:IsA("GuiButton")) and btn.Visible then
+                lastShakeTick = tick()
+                local conns = getconnections and getconnections(btn.Activated)
+                if conns and #conns > 0 then
+                    for _, c in ipairs(conns) do
+                        c:Fire()
                     end
-                    return
+                elseif firesignal then
+                    firesignal(btn.Activated)
                 end
+                return
             end
         end
     end)
