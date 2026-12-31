@@ -71,7 +71,48 @@ local function getValidatedLibrary()
     error("[Unknown Hub] CRITICAL: Failed to load valid UnknownLibrary.")
 end
 
+local function getValidatedESP()
+    local localPaths = {
+        "UnknownESP.luau",
+        "UnknownESP",
+        "scripts/UnknownESP.luau",
+        "scripts/UnknownESP",
+        "UnknownHub_repo/UnknownESP.luau",
+        "UnknownHub_repo/UnknownESP"
+    }
+    for _, path in ipairs(localPaths) do
+        if isfile and isfile(path) then
+            local success, content = pcall(readfile, path)
+            if success and content and #content > 0 then
+                local fn = loadstring(content)
+                if fn then
+                    local runSuccess, loadedESP = pcall(fn)
+                    if runSuccess and type(loadedESP) == "table" then
+                        return loadedESP
+                    end
+                end
+            end
+        end
+    end
+
+    local url = "https://raw.githubusercontent.com/UnknownHQ/UnknownHub/main/UnknownESP.luau"
+    local success, response = pcall(function()
+        return game:HttpGet(url)
+    end)
+    if success and response and #response > 0 then
+        local fn = loadstring(response)
+        if fn then
+            local runSuccess, loadedESP = pcall(fn)
+            if runSuccess and type(loadedESP) == "table" then
+                return loadedESP
+            end
+        end
+    end
+    return nil
+end
+
 local Library = getValidatedLibrary()
+local UnknownESP = getValidatedESP()
 local Hub = Library({
     title = "Unknown Hub",
     game = "Fisch",
@@ -106,12 +147,19 @@ local Config = {
     AutoSell = false,
     AutoSellInterval = 60,
 
+    -- Visuals & Radar
+    PlayerESP = false,
+    ZoneRadar = false,
+    RadarHUD = false,
+    ChestESP = false,
+    NpcESP = false,
+    Fullbright = false,
+    RemoveFog = false,
+
     -- Misc
     FreezeCharacter = false,
     WalkOnWater = false,
     InfiniteOxygen = false,
-    Fullbright = false,
-    RemoveFog = false,
     WalkSpeed = 16,
     JumpPower = 50
 }
@@ -1002,6 +1050,314 @@ RunService.RenderStepped:Connect(function()
             end
         end
     end)
+end)
+
+--------------------------------------------------------------------------------
+-- 8.5. VISUALS, SPECIAL FISH ZONE RADAR & ESP ENGINE (gethui(), Zero Detection)
+--------------------------------------------------------------------------------
+local function getGuiRoot()
+    local ok, hui = pcall(function() return gethui and gethui() end)
+    if ok and hui then return hui end
+    return CoreGui
+end
+
+local genericFishingZones = {
+    ["ocean"] = true, ["deep ocean"] = true, ["pond"] = true, ["river"] = true,
+    ["moosewood"] = true, ["roslit"] = true, ["sunstone"] = true, ["snowcap"] = true,
+    ["terrapin"] = true, ["mushgrove"] = true
+}
+
+local function collectSpecialFishZones()
+    local found = {}
+    local seen = {}
+    local lpRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+
+    local function scanContainer(container)
+        if not container then return end
+        for _, obj in ipairs(container:GetChildren()) do
+            if (obj:IsA("BasePart") or obj:IsA("Model")) and not seen[obj] then
+                local rawName = obj.Name or ""
+                local low = string.lower(rawName)
+                local abundance = obj:GetAttribute("Abundance") or (obj:FindFirstChild("Abundance") and obj.Abundance.Value)
+                local rarity = obj:GetAttribute("Rarity")
+                local isSpecial = (abundance ~= nil) or (rarity ~= nil)
+                    or string.find(low, "megalodon", 1, true)
+                    or string.find(low, "kraken", 1, true)
+                    or string.find(low, "whale", 1, true)
+                    or string.find(low, "orca", 1, true)
+                    or string.find(low, "lovestorm", 1, true)
+                    or string.find(low, "isonade", 1, true)
+                    or string.find(low, "whirlpool", 1, true)
+                    or string.find(low, "sunken", 1, true)
+                    or string.find(low, "scylla", 1, true)
+                    or string.find(low, "mossjaw", 1, true)
+                    or string.find(low, "colossal", 1, true)
+                    or string.find(low, "abundance", 1, true)
+                    or string.find(low, "meteor", 1, true)
+                    or string.find(low, "pool", 1, true)
+                    or string.find(low, "event", 1, true)
+                    or (not genericFishingZones[low] and obj:GetAttribute("Special") == true)
+
+                if isSpecial then
+                    seen[obj] = true
+                    local pos = obj:IsA("BasePart") and obj.Position or obj:GetPivot().Position
+                    local dist = lpRoot and math.floor((pos - lpRoot.Position).Magnitude) or 0
+                    local label = abundance and (rawName .. " [" .. tostring(abundance) .. "]") or rawName
+                    table.insert(found, {
+                        Obj = obj,
+                        Adornee = obj:IsA("BasePart") and obj or (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")),
+                        Name = label,
+                        Pos = pos,
+                        Dist = dist
+                    })
+                end
+            end
+        end
+    end
+
+    local zones = Workspace:FindFirstChild("zones")
+    scanContainer(zones and zones:FindFirstChild("fishing"))
+    scanContainer(Workspace:FindFirstChild("active"))
+    table.sort(found, function(a, b) return a.Dist < b.Dist end)
+    return found
+end
+
+local radarGui = nil
+local radarRows = nil
+
+local function setRadarHUD(enable)
+    if not enable then
+        if radarGui then
+            pcall(function() radarGui:Destroy() end)
+            radarGui = nil
+            radarRows = nil
+        end
+        return
+    end
+    if radarGui and radarGui.Parent then return end
+
+    radarGui = Instance.new("ScreenGui")
+    radarGui.Name = "UHFishRadarHUD"
+    radarGui.ResetOnSpawn = false
+    radarGui.IgnoreGuiInset = true
+    radarGui.Parent = getGuiRoot()
+
+    local frame = Instance.new("Frame")
+    frame.Name = "Panel"
+    frame.Size = UDim2.new(0, 260, 0, 220)
+    frame.Position = UDim2.new(1, -276, 0, 90)
+    frame.BackgroundColor3 = Color3.fromRGB(13, 16, 23)
+    frame.BackgroundTransparency = 0.14
+    frame.BorderSizePixel = 0
+    frame.Active = true
+    frame.Draggable = true
+    frame.Parent = radarGui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 10)
+    corner.Parent = frame
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(70, 195, 220)
+    stroke.Thickness = 1.2
+    stroke.Transparency = 0.35
+    stroke.Parent = frame
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -16, 0, 28)
+    title.Position = UDim2.new(0, 10, 0, 4)
+    title.BackgroundTransparency = 1
+    title.Font = Enum.Font.GothamBold
+    title.Text = "Special Fish Radar"
+    title.TextColor3 = Color3.fromRGB(235, 244, 255)
+    title.TextSize = 13
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = frame
+
+    radarRows = Instance.new("ScrollingFrame")
+    radarRows.Size = UDim2.new(1, -16, 1, -38)
+    radarRows.Position = UDim2.new(0, 8, 0, 32)
+    radarRows.BackgroundTransparency = 1
+    radarRows.BorderSizePixel = 0
+    radarRows.ScrollBarThickness = 3
+    radarRows.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    radarRows.Parent = frame
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 4)
+    layout.Parent = radarRows
+end
+
+local function updateRadarHUD(zonesList)
+    if not Config.RadarHUD then return end
+    if not radarRows or not radarRows.Parent then
+        setRadarHUD(true)
+    end
+    if not radarRows then return end
+
+    for _, ch in ipairs(radarRows:GetChildren()) do
+        if ch:IsA("Frame") or ch:IsA("TextLabel") then
+            ch:Destroy()
+        end
+    end
+
+    if #zonesList == 0 then
+        local empty = Instance.new("TextLabel")
+        empty.Size = UDim2.new(1, 0, 0, 24)
+        empty.BackgroundTransparency = 1
+        empty.Font = Enum.Font.Gotham
+        empty.Text = "No active special fish zones"
+        empty.TextColor3 = Color3.fromRGB(150, 165, 185)
+        empty.TextSize = 11
+        empty.Parent = radarRows
+        return
+    end
+
+    for i = 1, math.min(8, #zonesList) do
+        local z = zonesList[i]
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, 24)
+        row.BackgroundColor3 = Color3.fromRGB(22, 27, 38)
+        row.BackgroundTransparency = 0.25
+        row.BorderSizePixel = 0
+        row.Parent = radarRows
+        local rc = Instance.new("UICorner")
+        rc.CornerRadius = UDim.new(0, 6)
+        rc.Parent = row
+
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, -50, 1, 0)
+        lbl.Position = UDim2.new(0, 8, 0, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Font = Enum.Font.GothamMedium
+        lbl.Text = string.format("%s (%dm)", z.Name, z.Dist)
+        lbl.TextColor3 = Color3.fromRGB(220, 234, 250)
+        lbl.TextSize = 11
+        lbl.TextTruncate = Enum.TextTruncate.AtEnd
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.Parent = row
+
+        local tpBtn = Instance.new("TextButton")
+        tpBtn.Size = UDim2.new(0, 38, 0, 18)
+        tpBtn.Position = UDim2.new(1, -42, 0.5, -9)
+        tpBtn.BackgroundColor3 = Color3.fromRGB(50, 155, 180)
+        tpBtn.BorderSizePixel = 0
+        tpBtn.Font = Enum.Font.GothamBold
+        tpBtn.Text = "TP"
+        tpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        tpBtn.TextSize = 10
+        tpBtn.Parent = row
+        local bc = Instance.new("UICorner")
+        bc.CornerRadius = UDim.new(0, 5)
+        bc.Parent = tpBtn
+        tpBtn.MouseButton1Click:Connect(function()
+            if z.Pos then
+                safeTeleport(z.Pos + Vector3.new(0, 5, 0))
+            end
+        end)
+    end
+end
+
+local function refreshAllVisuals()
+    if not UnknownESP then return end
+
+    UnknownESP.Clear("Players")
+    if Config.PlayerESP then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and p.Character then
+                local root = p.Character:FindFirstChild("HumanoidRootPart")
+                local hum = p.Character:FindFirstChildOfClass("Humanoid")
+                if root then
+                    UnknownESP.Add("Players", root, {
+                        Text = p.DisplayName ~= p.Name and (p.DisplayName .. " @" .. p.Name) or p.Name,
+                        Color = Color3.fromRGB(85, 200, 255),
+                        Health = hum and hum.Health or nil,
+                        MaxHealth = hum and hum.MaxHealth or nil,
+                        Highlight = true,
+                        Model = p.Character,
+                        MaxDist = 15000
+                    })
+                end
+            end
+        end
+    end
+
+    UnknownESP.Clear("ZoneRadar")
+    if Config.ZoneRadar or Config.RadarHUD then
+        local zonesList = collectSpecialFishZones()
+        if Config.ZoneRadar then
+            for _, z in ipairs(zonesList) do
+                if z.Adornee then
+                    UnknownESP.Add("ZoneRadar", z.Adornee, {
+                        Text = z.Name,
+                        SubText = "Fish Zone",
+                        Color = Color3.fromRGB(255, 195, 65),
+                        MaxDist = 20000
+                    })
+                end
+            end
+        end
+        if Config.RadarHUD then
+            updateRadarHUD(zonesList)
+        end
+    end
+
+    UnknownESP.Clear("Chests")
+    if Config.ChestESP then
+        local containers = { Workspace:FindFirstChild("active"), Workspace:FindFirstChild("world"), Workspace }
+        local seenChest = {}
+        for _, c in ipairs(containers) do
+            if c then
+                for _, obj in ipairs(c:GetChildren()) do
+                    if (obj:IsA("Model") or obj:IsA("BasePart")) and not seenChest[obj] then
+                        local low = string.lower(obj.Name)
+                        if string.find(low, "chest", 1, true) or string.find(low, "meteor", 1, true) or string.find(low, "sunken", 1, true) then
+                            seenChest[obj] = true
+                            local ad = obj:IsA("BasePart") and obj or (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart"))
+                            if ad then
+                                UnknownESP.Add("Chests", ad, {
+                                    Text = obj.Name,
+                                    Color = Color3.fromRGB(115, 240, 175),
+                                    Highlight = true,
+                                    Model = obj,
+                                    MaxDist = 15000
+                                })
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    UnknownESP.Clear("NPCs")
+    if Config.NpcESP then
+        local w = Workspace:FindFirstChild("world")
+        local npcs = w and w:FindFirstChild("npcs")
+        if npcs then
+            for _, obj in ipairs(npcs:GetDescendants()) do
+                if obj:IsA("Model") and obj:FindFirstChildOfClass("Humanoid") then
+                    local ad = obj.PrimaryPart or obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChildWhichIsA("BasePart")
+                    if ad then
+                        UnknownESP.Add("NPCs", ad, {
+                            Text = obj.Name,
+                            Color = Color3.fromRGB(255, 210, 105),
+                            MaxDist = 2500
+                        })
+                    end
+                end
+            end
+        end
+    end
+end
+
+task.spawn(function()
+    while true do
+        task.wait(1.5)
+        if Config.PlayerESP or Config.ZoneRadar or Config.RadarHUD or Config.ChestESP or Config.NpcESP then
+            pcall(refreshAllVisuals)
+        end
+    end
 end)
 
 --------------------------------------------------------------------------------
@@ -2115,6 +2471,57 @@ local tpTab = Hub.CreateTab("Teleports", {
     ActiveColor = Color3.fromRGB(180, 175, 235)
 })
 
+-- Section: Teleport to Player
+Hub.CreateSection(tpTab, "Players")
+local function getOtherPlayers()
+    local list = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer then
+            table.insert(list, p.Name)
+        end
+    end
+    table.sort(list)
+    if #list == 0 then
+        table.insert(list, "No other players")
+    end
+    return list
+end
+local playerOptions = getOtherPlayers()
+local selectedPlayerName = playerOptions[1]
+local playerDropdown = Hub.CreateDropdown(tpTab, "Select Player", playerOptions, playerOptions[1], function(val)
+    selectedPlayerName = val
+end)
+Players.PlayerAdded:Connect(function()
+    task.defer(function()
+        if playerDropdown and playerDropdown.Refresh then
+            playerDropdown:Refresh(getOtherPlayers())
+        end
+    end)
+end)
+Players.PlayerRemoving:Connect(function()
+    task.defer(function()
+        if playerDropdown and playerDropdown.Refresh then
+            playerDropdown:Refresh(getOtherPlayers())
+        end
+    end)
+end)
+Hub.CreateButton(tpTab, "Refresh Players", function()
+    local opts = getOtherPlayers()
+    selectedPlayerName = opts[1]
+    if playerDropdown and playerDropdown.Refresh then
+        playerDropdown:Refresh(opts)
+    end
+end, btnStyle)
+Hub.CreateButton(tpTab, "Teleport to Player", function()
+    local target = selectedPlayerName and Players:FindFirstChild(selectedPlayerName)
+    local tRoot = target and target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+    if tRoot then
+        safeTeleport(tRoot.Position + Vector3.new(0, 2, 0))
+    else
+        Hub.Notify("Teleport", "Player not loaded or unavailable.", 2)
+    end
+end, btnStyle)
+
 -- Section: Islands & Areas
 Hub.CreateSection(tpTab, "Areas")
 local selectedIsland = IslandRegistry[1]
@@ -2178,6 +2585,58 @@ Hub.CreateButton(tpTab, "Teleport to Location", function()
     end
 end, btnStyle)
 
+-- Visuals Tab
+local visualsTab = Hub.CreateTab("Visuals", {
+    Icon = "👁️",
+    Size = 18,
+    Color = Color3.fromRGB(120, 175, 255),
+    ActiveColor = Color3.fromRGB(150, 200, 255)
+})
+
+Hub.CreateSection(visualsTab, "Radar")
+
+Hub.CreateToggle(visualsTab, "Special Fish Radar", Config.ZoneRadar, function(val)
+    Config.ZoneRadar = val
+    pcall(refreshAllVisuals)
+end)
+
+Hub.CreateToggle(visualsTab, "Radar HUD", Config.RadarHUD, function(val)
+    Config.RadarHUD = val
+    setRadarHUD(val)
+    if val then
+        pcall(refreshAllVisuals)
+    end
+end)
+
+Hub.CreateSection(visualsTab, "ESP")
+
+Hub.CreateToggle(visualsTab, "Player ESP", Config.PlayerESP, function(val)
+    Config.PlayerESP = val
+    pcall(refreshAllVisuals)
+end)
+
+Hub.CreateToggle(visualsTab, "Chest & Event ESP", Config.ChestESP, function(val)
+    Config.ChestESP = val
+    pcall(refreshAllVisuals)
+end)
+
+Hub.CreateToggle(visualsTab, "NPC ESP", Config.NpcESP, function(val)
+    Config.NpcESP = val
+    pcall(refreshAllVisuals)
+end)
+
+Hub.CreateSection(visualsTab, "World")
+
+Hub.CreateToggle(visualsTab, "Fullbright", Config.Fullbright, function(val)
+    Config.Fullbright = val
+    setFullbright(val)
+end)
+
+Hub.CreateToggle(visualsTab, "Remove Fog", Config.RemoveFog, function(val)
+    Config.RemoveFog = val
+    setRemoveFog(val)
+end)
+
 -- Misc Tab (Pre-latest, right before Settings)
 local miscTab = Hub.CreateTab("Misc", {
     Icon = "⚙️",
@@ -2200,18 +2659,6 @@ end)
 
 Hub.CreateToggle(miscTab, "Infinite Oxygen", Config.InfiniteOxygen, function(val)
     Config.InfiniteOxygen = val
-end)
-
-Hub.CreateSection(miscTab, "Visuals")
-
-Hub.CreateToggle(miscTab, "Fullbright", Config.Fullbright, function(val)
-    Config.Fullbright = val
-    setFullbright(val)
-end)
-
-Hub.CreateToggle(miscTab, "Remove Fog", Config.RemoveFog, function(val)
-    Config.RemoveFog = val
-    setRemoveFog(val)
 end)
 
 Hub.Notify("Unknown Hub", "Fisch Loaded", 3)
