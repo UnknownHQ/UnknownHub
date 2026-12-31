@@ -170,13 +170,13 @@ end
 --------------------------------------------------------------------------------
 pcall(function()
     local LureShakeController = require(ReplicatedStorage.client.legacyControllers.LureShakeController)
-    if LureShakeController and not LureShakeController._Hooked then
-        LureShakeController._Hooked = true
-        local origStartMinigame = LureShakeController.StartMinigame
+    if LureShakeController then
+        LureShakeController._OrigStartMinigame = LureShakeController._OrigStartMinigame or LureShakeController.StartMinigame
+        local origStartMinigame = LureShakeController._OrigStartMinigame
         LureShakeController.StartMinigame = function(self, config, ...)
             if Config.AutoShake and typeof(config) == "table" then
-                -- 1.4x ShakeScale lowers internal debounce to ~178ms without making the button huge
-                config.ShakeScale = 1.4
+                -- 2.0x ShakeScale = 125ms internal debounce; UIScale is kept at 1.0 visually in Heartbeat
+                config.ShakeScale = 2.0
             end
             return origStartMinigame(self, config, ...)
         end
@@ -185,17 +185,17 @@ end)
 
 pcall(function()
     local ReelController = require(ReplicatedStorage.client.legacyControllers.ReelController)
-    if ReelController and not ReelController._Hooked then
-        ReelController._Hooked = true
-        local origStartReel = ReelController.StartReel
+    if ReelController then
+        ReelController._OrigStartReel = ReelController._OrigStartReel or ReelController.StartReel
+        local origStartReel = ReelController._OrigStartReel
         ReelController.StartReel = function(...)
             local args = {...}
             if Config.AutoReel then
                 for _, arg in ipairs(args) do
                     if typeof(arg) == "table" and (arg.fish ~= nil or arg.stats ~= nil) then
                         if arg.stats then
-                            arg.stats.StartingProgress = math.max(arg.stats.StartingProgress or 20, 88)
-                            arg.stats.ProgressSpeed = math.max(arg.stats.ProgressSpeed or 0, 220)
+                            arg.stats.StartingProgress = math.max(arg.stats.StartingProgress or 20, 92)
+                            arg.stats.ProgressSpeed = math.max(arg.stats.ProgressSpeed or 0, 260)
                             arg.stats.Control = math.max(arg.stats.Control or 0, 1.0)
                         end
                         break
@@ -381,8 +381,8 @@ local function executeCast()
     local ar = getActiveReel()
     if ar and ar.active then return end
     if isShakingActive() then return end
-    if tick() - lastCastTick < 3.0 then return end
-    if tick() - lastCatchTick < 0.8 then return end
+    if tick() - lastCastTick < 1.5 then return end
+    if tick() - lastCatchTick < 0.2 then return end
 
     local rod = ensureRodEquipped()
     if not rod then return end
@@ -437,12 +437,10 @@ local function executeCast()
     end)
 end
 
--- 2. Constant Auto Shake Engine (Synced to 1.4x ShakeScale -> ~178ms debounce)
+-- 2. Constant Auto Shake Engine (140ms cadence synced to 2.0x ShakeScale, button locked to 1.0x visual size)
 local function processShakeMinigame()
     if not Config.AutoShake then return end
     if not isShakingActive() then return end
-
-    if tick() - lastShakeTick < 0.19 then return end
 
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     local shakeUI = playerGui and playerGui:FindFirstChild("shakeui")
@@ -451,23 +449,29 @@ local function processShakeMinigame()
 
     pcall(function()
         for _, btn in ipairs(safezone:GetChildren()) do
-            if (btn:IsA("ImageButton") or btn:IsA("GuiButton")) and btn.Visible then
-                lastShakeTick = tick()
-                local conns = getconnections and getconnections(btn.Activated)
-                if conns and #conns > 0 then
-                    for _, c in ipairs(conns) do
-                        c:Fire()
-                    end
-                elseif firesignal then
-                    firesignal(btn.Activated)
+            if btn:IsA("ImageButton") or btn:IsA("GuiButton") then
+                local uiScale = btn:FindFirstChildOfClass("UIScale")
+                if uiScale and uiScale.Scale > 1.05 then
+                    uiScale.Scale = 1
                 end
-                return
+                if btn.Visible and tick() - lastShakeTick >= 0.14 then
+                    lastShakeTick = tick()
+                    local conns = getconnections and getconnections(btn.Activated)
+                    if conns and #conns > 0 then
+                        for _, c in ipairs(conns) do
+                            c:Fire()
+                        end
+                    elseif firesignal then
+                        firesignal(btn.Activated)
+                    end
+                    return
+                end
             end
         end
     end)
 end
 
--- 3. Instant Start Auto Reel Engine (Finishes immediately once loaded & Reeling, no giant bar)
+-- 3. Instant Start Auto Reel Engine (Skips 2s ready wait & 1.25s cleanup delay)
 local function processReelMinigame(activeReel)
     if not Config.AutoReel or not activeReel or activeReel._uhFinished then return end
     if not activeReel.loaded then return end
@@ -484,6 +488,14 @@ local function processReelMinigame(activeReel)
         end
         activeReel.perfect = true
         activeReel:EndMinigame(true)
+        -- Clear ActiveReel immediately instead of waiting 1.25s cleanup_delay before next cast
+        task.defer(function()
+            pcall(function()
+                if activeReel.Destroy then
+                    activeReel:Destroy()
+                end
+            end)
+        end)
     end)
 end
 
