@@ -175,9 +175,8 @@ pcall(function()
         local origStartMinigame = LureShakeController.StartMinigame
         LureShakeController.StartMinigame = function(self, config, ...)
             if Config.AutoShake and typeof(config) == "table" then
-                -- Align ShakeScale to 3.0 so controller internal debounce (0.25 / ShakeScale) locks to 83ms!
-                config.ShakeScale = 3.0
-                config.ShakePower = (config.ShakePower or 1) * 1.5
+                -- Keep ShakeScale at 1.0 so the shake button stays normal size
+                config.ShakeScale = 1.0
             end
             return origStartMinigame(self, config, ...)
         end
@@ -195,10 +194,9 @@ pcall(function()
                 for _, arg in ipairs(args) do
                     if typeof(arg) == "table" and (arg.fish ~= nil or arg.stats ~= nil) then
                         if arg.stats then
-                            -- Proven Near-Instant 96% Starting Progress: minigame completes in 1-2 frames naturally!
-                            arg.stats.StartingProgress = 96
-                            arg.stats.ProgressSpeed = 350
-                            arg.stats.Control = 1.0
+                            arg.stats.StartingProgress = math.max(arg.stats.StartingProgress or 20, 88)
+                            arg.stats.ProgressSpeed = math.max(arg.stats.ProgressSpeed or 0, 220)
+                            arg.stats.Control = math.max(arg.stats.Control or 0, 1.0)
                         end
                         break
                     end
@@ -303,19 +301,15 @@ local reelStartTick = 0
 local hadActiveReel = false
 local instantReelDispatched = false
 
--- Helper: Retrieve active ReelController object (Instant Hook)
+-- Helper: Retrieve active ReelController object (only while reel UI/instance is alive)
 local function getActiveReel()
     local ok, rc = pcall(function()
         return require(ReplicatedStorage.client.legacyControllers.ReelController)
     end)
     if ok and rc and rc.ActiveReel then
-        return rc.ActiveReel
-    end
-    local pg = LocalPlayer:FindFirstChild("PlayerGui")
-    local reelGui = pg and pg:FindFirstChild("reel")
-    if reelGui and reelGui.Enabled then
-        if ok and rc and rc.ActiveReel then
-            return rc.ActiveReel
+        local ar = rc.ActiveReel
+        if ar.reel and ar.reel.Parent then
+            return ar
         end
     end
     return nil
@@ -346,7 +340,8 @@ local function isRodCurrentlyCasted(rod)
     end
 
     -- Check active minigames
-    if getActiveReel() ~= nil then return true end
+    local activeReel = getActiveReel()
+    if activeReel and activeReel.active then return true end
     if isShakingActive() then return true end
 
     -- Check internal rod values
@@ -383,10 +378,11 @@ local isCasting = false
 local function executeCast()
     if isCasting then return end
     if not (Config.AutoCast or Config.AutoFarmFish or Config.AutoFarmItem or Config.AutoFarmSpot) then return end
-    if getActiveReel() ~= nil then return end
+    local ar = getActiveReel()
+    if ar and ar.active then return end
     if isShakingActive() then return end
-    if tick() - lastCastTick < 3.5 then return end
-    if tick() - lastCatchTick < 1.0 then return end
+    if tick() - lastCastTick < 2.2 then return end
+    if tick() - lastCatchTick < 0.6 then return end
 
     local rod = ensureRodEquipped()
     if not rod then return end
@@ -405,6 +401,14 @@ local function executeCast()
     isCasting = true
     task.spawn(function()
         pcall(function()
+            local values = rod:FindFirstChild("values")
+            local state = values and values:FindFirstChild("state")
+            -- If rod is still in Equipping state (1), wait briefly for Equipped state
+            local waitStart = tick()
+            while state and state.Value == 1 and tick() - waitStart < 0.8 do
+                task.wait(0.05)
+            end
+
             local char = LocalPlayer.Character
             local root = char and char:FindFirstChild("HumanoidRootPart")
             local target = getActiveFarmTarget()
@@ -416,36 +420,48 @@ local function executeCast()
             local net = require(ReplicatedStorage.packages.Net)
             local castRf = net:RemoteFunction("FishingRod/Cast", -1)
             if castRf then
-                lastCastTick = tick()
-                castRf:InvokeServer(castPower, true)
+                local ok, res = pcall(function()
+                    return castRf:InvokeServer(castPower, true)
+                end)
+                if ok and res ~= false then
+                    lastCastTick = tick()
+                else
+                    -- Short retry backoff if server rejected cast
+                    lastCastTick = tick() - 1.5
+                end
             end
         end)
         isCasting = false
     end)
 end
 
--- 2. Maximum-Speed Constant Auto Shake Engine (Always Fast 80ms Sync)
+-- 2. Constant Auto Shake Engine (Remote + Activated Sync, Normal Button Size)
+local lastShakeRemoteTick = 0
 local function processShakeMinigame()
     if not Config.AutoShake then return end
+    if not isShakingActive() then return end
 
-    -- Cadence Control (80ms): Perfectly synchronized with internal 83ms controller debounce
-    if tick() - lastShakeTick < 0.08 then return end
+    -- Fire LureShake/Shake remote directly at 120ms cadence so server never stalls
+    if tick() - lastShakeRemoteTick >= 0.12 then
+        lastShakeRemoteTick = tick()
+        pcall(function()
+            local net = require(ReplicatedStorage.packages.Net)
+            net:RemoteEvent("LureShake/Shake"):FireServer()
+        end)
+    end
+
+    -- Also trigger button Activated at 260ms cadence (matches 0.25s controller duration at ShakeScale=1)
+    if tick() - lastShakeTick < 0.26 then return end
 
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
-    if not playerGui then return end
-
-    local shakeUI = playerGui:FindFirstChild("shakeui")
-    if not shakeUI or not shakeUI.Enabled then return end
-
-    local safezone = shakeUI:FindFirstChild("safezone")
+    local shakeUI = playerGui and playerGui:FindFirstChild("shakeui")
+    local safezone = shakeUI and shakeUI:FindFirstChild("safezone")
     if not safezone then return end
 
     pcall(function()
         for _, btn in ipairs(safezone:GetChildren()) do
             if (btn:IsA("ImageButton") or btn:IsA("GuiButton")) and btn.Visible then
                 lastShakeTick = tick()
-
-                -- Prioritize getconnections and fall through cleanly
                 local conns = getconnections and getconnections(btn.Activated)
                 if conns and #conns > 0 then
                     for _, c in ipairs(conns) do
@@ -454,44 +470,41 @@ local function processShakeMinigame()
                 elseif firesignal then
                     firesignal(btn.Activated)
                 end
-
-                pcall(function()
-                    VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.Return, false, game)
-                    task.defer(function()
-                        VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.Return, false, game)
-                    end)
-                end)
-
                 return
             end
         end
     end)
 end
 
--- 3. Proven Near-Instant Reel Engine (1-2 Frame Natural Win & 100% Anti-Kick)
-local function processReelMinigame(activeReel)
+-- 3. Reliable Auto Reel Engine (Waits for active+ready, FPS-independent progress, clean on 2nd+ cast)
+local function processReelMinigame(activeReel, dt)
     if not Config.AutoReel or not activeReel then return end
+    -- Never mutate modifiers before StartReel finishes its ready/preload coroutine or after EndMinigame
+    if not activeReel.active or not activeReel.ready then return end
 
     pcall(function()
-        -- Lock bar perfectly onto the fish bubble & expand bar size
-        activeReel.barSize = 10
-        activeReel.barPosition = activeReel.fishPosition or 0.5
+        if not activeReel._uhBarLocked then
+            activeReel._uhBarLocked = true
+            if activeReel.AddModifier then
+                activeReel:AddModifier("barSize", "force", 1)
+            end
+        end
+        activeReel.barSize = 1
+        activeReel.barPosition = 0.5
         activeReel.onbar = true
         activeReel.perfect = true
 
-        -- Advance progress smoothly inside minigame core
-        -- With starting progress at 96%, this completes the minigame in 1-2 frames (~0.05s) naturally!
         if activeReel.core and activeReel.core.minigame and activeReel.core.minigame._progressModifier then
             local p = activeReel.core.minigame._progressModifier
-            if p.Value < 98 then
-                p.Value = p.Value + 3.5
+            if (activeReel.progress or 0) < 100 then
+                p.Value = p.Value + math.max((dt or 0.016) * 180, 2.5)
             end
         end
     end)
 end
 
 -- Master Automation Heartbeat
-RunService.Heartbeat:Connect(function()
+RunService.Heartbeat:Connect(function(dt)
     pcall(function()
         local char = LocalPlayer.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -501,8 +514,10 @@ RunService.Heartbeat:Connect(function()
         local isShaking = isShakingActive()
 
         if activeReel then
-            hadActiveReel = true
-            processReelMinigame(activeReel)
+            if activeReel.active and activeReel.ready then
+                hadActiveReel = true
+                processReelMinigame(activeReel, dt)
+            end
         else
             if hadActiveReel then
                 -- Reel just ended / catch complete!
