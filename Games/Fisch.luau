@@ -43,21 +43,15 @@ local function getValidatedLibrary()
         if isfile and isfile(path) then
             local success, content = pcall(readfile, path)
             if success and content and #content > 0 then
-                local fn, loadErr = loadstring(content)
+                local fn = loadstring(content)
                 if fn then
                     local runSuccess, loadedLib = pcall(fn)
                     if runSuccess and loadedLib and typeof(loadedLib) == "function" then
-                        getgenv().UnknownLibrary = loadedLib
                         return loadedLib
                     end
                 end
             end
         end
-    end
-
-    local lib = getgenv().UnknownLibrary
-    if lib and typeof(lib) == "function" then
-        return lib
     end
 
     local url = "https://raw.githubusercontent.com/UnknownHQ/UnknownHub/main/UnknownLibrary.luau"
@@ -69,7 +63,6 @@ local function getValidatedLibrary()
         if fn then
             local runSuccess, loadedLib = pcall(fn)
             if runSuccess and loadedLib and typeof(loadedLib) == "function" then
-                getgenv().UnknownLibrary = loadedLib
                 return loadedLib
             end
         end
@@ -293,32 +286,7 @@ task.spawn(function()
     end
 end)
 
-pcall(function()
-    local events = ReplicatedStorage:WaitForChild("events", 5)
-    local drownEvent = events and events:WaitForChild("drown", 5)
-    if drownEvent then
-        local origFire = drownEvent.FireServer
-        hookfunction(drownEvent.FireServer, function(self, ...)
-            if Config.InfiniteOxygen then
-                return
-            end
-            return origFire(self, ...)
-        end)
-    end
-end)
-
-pcall(function()
-    local oldNamecall
-    oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-        local method = getnamecallmethod()
-        if not checkcaller() and Config.InfiniteOxygen then
-            if (method == "FireServer" or method == "fireServer") and (self.Name == "drown" or self.Name == "Drown" or self.Name == "clientTakeDamage") then
-                return
-            end
-        end
-        return oldNamecall(self, ...)
-    end)
-end)
+-- Zero hookfunction / hookmetamethod footprint for 100% executor safety
 
 --------------------------------------------------------------------------------
 -- 5. HYPER-SPEED AUTOMATION ENGINE (INSTANT REEL & FAST SHAKE)
@@ -448,6 +416,57 @@ local function findNearestWaterLookAt(originPos)
     return nil
 end
 
+local function findWaterFishingSpot(originPos)
+    local char = LocalPlayer.Character
+    local waterParams = RaycastParams.new()
+    waterParams.FilterType = Enum.RaycastFilterType.Exclude
+    waterParams.FilterDescendantsInstances = char and { char } or {}
+    waterParams.IgnoreWater = false
+
+    local solidParams = RaycastParams.new()
+    solidParams.FilterType = Enum.RaycastFilterType.Exclude
+    solidParams.FilterDescendantsInstances = char and { char } or {}
+    solidParams.IgnoreWater = true
+
+    local function isWaterHit(hit)
+        if not hit then return false end
+        if hit.Material == Enum.Material.Water then return true end
+        local inst = hit.Instance
+        if inst then
+            local n = string.lower(inst.Name)
+            if string.find(n, "water") or string.find(n, "ocean") or string.find(n, "sea") or string.find(n, "pond") or string.find(n, "lava") or string.find(n, "brine") then
+                return true
+            end
+        end
+        return false
+    end
+
+    for _, radius in ipairs({ 14, 24, 36, 52, 70, 90 }) do
+        for i = 0, 15 do
+            local angle = (i / 16) * math.pi * 2
+            local dir = Vector3.new(math.cos(angle), 0, math.sin(angle))
+            local waterProbe = originPos + dir * radius
+            local waterHit = Workspace:Raycast(Vector3.new(waterProbe.X, originPos.Y + 8, waterProbe.Z), Vector3.new(0, -60, 0), waterParams)
+            if isWaterHit(waterHit) then
+                -- Find dry shore/dock 8-14 studs back from water edge toward originPos
+                for _, backDist in ipairs({ 8, 12, 16 }) do
+                    local candXZ = waterHit.Position - dir * backDist
+                    local shoreHit = Workspace:Raycast(Vector3.new(candXZ.X, waterHit.Position.Y + 12, candXZ.Z), Vector3.new(0, -30, 0), solidParams)
+                    if shoreHit and shoreHit.Position.Y >= waterHit.Position.Y - 1.5 then
+                        local standPos = shoreHit.Position + Vector3.new(0, 3.2, 0)
+                        local losDir = (waterHit.Position + Vector3.new(0, 1.5, 0)) - standPos
+                        local wall = Workspace:Raycast(standPos, losDir * 0.88, solidParams)
+                        if not wall then
+                            return standPos, waterHit.Position
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return nil, nil
+end
+
 local isCasting = false
 -- 1. Precision Auto Cast (Async Safe, Water-Probed LookAt, Zero Heartbeat Lag)
 local function executeCast()
@@ -490,7 +509,20 @@ local function executeCast()
             local target = getActiveFarmTarget()
             if root and target then
                 -- Probe live terrain/water around player so we never cast onto dry stone or walls
-                local waterLook = findNearestWaterLookAt(root.Position) or target.LookAt
+                local waterLook = findNearestWaterLookAt(root.Position)
+                if not waterLook then
+                    local standPos, wPos = findWaterFishingSpot(root.Position)
+                    if not standPos and target.Pos then
+                        standPos, wPos = findWaterFishingSpot(target.Pos)
+                    end
+                    if standPos and wPos then
+                        root.AssemblyLinearVelocity = Vector3.zero
+                        char:PivotTo(CFrame.lookAt(standPos, Vector3.new(wPos.X, standPos.Y, wPos.Z)))
+                        waterLook = wPos
+                        task.wait(0.1)
+                    end
+                end
+                waterLook = waterLook or target.LookAt
                 if waterLook then
                     root.CFrame = CFrame.lookAt(root.Position, Vector3.new(waterLook.X, root.Position.Y, waterLook.Z))
                 end
@@ -1280,8 +1312,10 @@ local PoiRegistry = {
     { Name = "Vertigo Waterfall", Pos = Vector3.new(-140, -510, 1090) }
 }
 
+local isTeleporting = false
 safeTeleport = function(pos, lookAt, opts)
-    if not pos then return end
+    if not pos or isTeleporting then return end
+    isTeleporting = true
     task.spawn(function()
         pcall(function()
             local char = LocalPlayer.Character
@@ -1300,17 +1334,33 @@ safeTeleport = function(pos, lookAt, opts)
             root.AssemblyAngularVelocity = Vector3.zero
             root.Anchored = true
 
+            -- Move into the target chunk first so StreamingEnabled streams local ground & spawns
+            char:PivotTo(CFrame.new(pos + Vector3.new(0, 5, 0)))
+
             if Workspace.StreamingEnabled then
                 pcall(function()
                     Workspace:RequestStreamAroundAsync(pos, 5)
                 end)
-                task.wait(0.25)
+            end
+
+            local rayParams = RaycastParams.new()
+            rayParams.FilterType = Enum.RaycastFilterType.Exclude
+            rayParams.FilterDescendantsInstances = { char }
+            rayParams.IgnoreWater = true
+
+            -- Wait up to 1.5s for floor geometry to stream in under pos
+            local streamStart = tick()
+            while tick() - streamStart < 1.5 do
+                if Workspace:Raycast(pos + Vector3.new(0, 4, 0), Vector3.new(0, -30, 0), rayParams) then
+                    break
+                end
+                task.wait(0.1)
             end
 
             local finalPos = pos
             local w = Workspace:FindFirstChild("world")
 
-            -- Resolve live spawn part if SpawnFolder is provided
+            -- Resolve live spawn part if SpawnFolder is provided (after streaming!)
             if opts and opts.SpawnFolder and w and w:FindFirstChild("spawns") then
                 local folder = w.spawns:FindFirstChild(opts.SpawnFolder)
                 local sp = folder and folder:FindFirstChildWhichIsA("BasePart", true)
@@ -1319,7 +1369,7 @@ safeTeleport = function(pos, lookAt, opts)
                 end
             end
 
-            -- Resolve live NPC position if NpcName is provided
+            -- Resolve live NPC position if NpcName is provided (after streaming!)
             if opts and opts.NpcName and w and w:FindFirstChild("npcs") then
                 local cleanNpc = string.lower(opts.NpcName:gsub("%s*%b()", "")):gsub("[%s%p]+", "")
                 for _, item in ipairs(w.npcs:GetDescendants()) do
@@ -1333,12 +1383,8 @@ safeTeleport = function(pos, lookAt, opts)
                 end
             end
 
-            -- Snap cleanly to ground above any terrain/floor so we never clip into walls/rocks
-            local rayParams = RaycastParams.new()
-            rayParams.FilterType = Enum.RaycastFilterType.Exclude
-            rayParams.FilterDescendantsInstances = { char }
-            rayParams.IgnoreWater = true
-            local groundHit = Workspace:Raycast(finalPos + Vector3.new(0, 14, 0), Vector3.new(0, -80, 0), rayParams)
+            -- Short downward raycast (+4 to -30) so cave ceilings never catch the raycast
+            local groundHit = Workspace:Raycast(finalPos + Vector3.new(0, 4, 0), Vector3.new(0, -30, 0), rayParams)
             if groundHit then
                 finalPos = groundHit.Position + Vector3.new(0, 3.5, 0)
             else
@@ -1353,7 +1399,7 @@ safeTeleport = function(pos, lookAt, opts)
             end
 
             char:PivotTo(targetCFrame)
-            task.wait(0.2)
+            task.wait(0.15)
 
             if root and root.Parent then
                 root.AssemblyLinearVelocity = Vector3.zero
@@ -1363,6 +1409,7 @@ safeTeleport = function(pos, lookAt, opts)
 
             Hub.Notify("Teleport", "Arrived safely at destination.", 2)
         end)
+        isTeleporting = false
     end)
 end
 
