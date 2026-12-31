@@ -221,36 +221,68 @@ end
 applyCharacterImmunity(LocalPlayer.Character)
 LocalPlayer.CharacterAdded:Connect(applyCharacterImmunity)
 
--- Override EnvironmentResourceController in client memory
+-- Override EnvironmentResourceController in client memory (every RenderStepped so bar never flickers)
 local function updateEnvironmentResources()
     if not Config.InfiniteOxygen then return end
     pcall(function()
         local erc = require(ReplicatedStorage.client.legacyControllers.EnvironmentResourceController)
         if erc and erc.ResourceData then
+            local now = workspace:GetServerTimeNow()
             for _, res in pairs(erc.ResourceData) do
                 if res.Name == "Oxygen" or res.Name == "OxygenPeaks" then
-                    res.Value = 100
-                    res.ServerValue = 100
+                    res.Value = res.Max or 100
+                    res.ServerValue = res.Max or 100
                     res.DrainRate = 0
+                    res.LastUpdate = now
                 elseif res.Name == "Heat" then
                     res.Value = 37
                     res.ServerValue = 37
                     res.DrainRate = 0
+                    res.LastUpdate = now
                 elseif res.Name == "ToxicFumes" or res.Name == "Decay" then
                     res.Value = 0
                     res.ServerValue = 0
                     res.DrainRate = 0
+                    res.LastUpdate = now
                 end
             end
         end
     end)
 end
 
+pcall(function()
+    local erc = require(ReplicatedStorage.client.legacyControllers.EnvironmentResourceController)
+    if erc then
+        erc._OrigOnValuePacket = erc._OrigOnValuePacket or erc._OnValuePacket
+        local origPacket = erc._OrigOnValuePacket
+        erc._OnValuePacket = function(key, packet, ...)
+            if Config.InfiniteOxygen and typeof(packet) == "table" then
+                if key == "Oxygen" or key == "OxygenPeaks" then
+                    packet.Value = 100
+                    packet.DrainRate = 0
+                elseif key == "Heat" then
+                    packet.Value = 37
+                    packet.DrainRate = 0
+                elseif key == "ToxicFumes" or key == "Decay" then
+                    packet.Value = 0
+                    packet.DrainRate = 0
+                end
+            end
+            return origPacket(key, packet, ...)
+        end
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    if Config.InfiniteOxygen then
+        updateEnvironmentResources()
+    end
+end)
+
 task.spawn(function()
     while true do
         task.wait(0.2)
         if Config.InfiniteOxygen then
-            updateEnvironmentResources()
             local char = LocalPlayer.Character
             local hum = char and char:FindFirstChildOfClass("Humanoid")
             if hum and hum.Health < 100 and hum.Health > 0 then
@@ -370,8 +402,54 @@ local function getActiveFarmTarget()
     return nil
 end
 
+local function findNearestWaterLookAt(originPos)
+    local char = LocalPlayer.Character
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = char and { char } or {}
+    params.IgnoreWater = false
+
+    local losParams = RaycastParams.new()
+    losParams.FilterType = Enum.RaycastFilterType.Exclude
+    losParams.FilterDescendantsInstances = char and { char } or {}
+    losParams.IgnoreWater = true
+
+    local function isWaterHit(hit)
+        if not hit then return false end
+        if hit.Material == Enum.Material.Water then return true end
+        local inst = hit.Instance
+        if inst then
+            local n = string.lower(inst.Name)
+            if string.find(n, "water") or string.find(n, "ocean") or string.find(n, "sea") or string.find(n, "pond") or string.find(n, "lava") or string.find(n, "brine") then
+                return true
+            end
+        end
+        return false
+    end
+
+    for _, radius in ipairs({ 14, 22, 32, 44, 60 }) do
+        for i = 0, 11 do
+            local angle = (i / 12) * math.pi * 2
+            local dx = math.cos(angle) * radius
+            local dz = math.sin(angle) * radius
+            local probeTop = Vector3.new(originPos.X + dx, originPos.Y + 18, originPos.Z + dz)
+            local hit = Workspace:Raycast(probeTop, Vector3.new(0, -80, 0), params)
+            if isWaterHit(hit) then
+                local fromPos = originPos + Vector3.new(0, 3, 0)
+                local toPos = hit.Position + Vector3.new(0, 2, 0)
+                local dir = toPos - fromPos
+                local wall = Workspace:Raycast(fromPos, dir * 0.9, losParams)
+                if not wall then
+                    return hit.Position
+                end
+            end
+        end
+    end
+    return nil
+end
+
 local isCasting = false
--- 1. Precision Auto Cast (Async Safe, 100% Water-Facing, Zero Heartbeat Lag)
+-- 1. Precision Auto Cast (Async Safe, Water-Probed LookAt, Zero Heartbeat Lag)
 local function executeCast()
     if isCasting then return end
     if not (Config.AutoCast or Config.AutoFarmFish or Config.AutoFarmItem or Config.AutoFarmSpot) then return end
@@ -410,8 +488,12 @@ local function executeCast()
             local char = LocalPlayer.Character
             local root = char and char:FindFirstChild("HumanoidRootPart")
             local target = getActiveFarmTarget()
-            if root and target and target.LookAt then
-                root.CFrame = CFrame.lookAt(root.Position, Vector3.new(target.LookAt.X, root.Position.Y, target.LookAt.Z))
+            if root and target then
+                -- Probe live terrain/water around player so we never cast onto dry stone or walls
+                local waterLook = findNearestWaterLookAt(root.Position) or target.LookAt
+                if waterLook then
+                    root.CFrame = CFrame.lookAt(root.Position, Vector3.new(waterLook.X, root.Position.Y, waterLook.Z))
+                end
             end
 
             local castPower = math.clamp(Config.CastPower or 100, 10, 100)
@@ -767,17 +849,14 @@ local BoatRegistry = {
 local function isStorePrompt(p)
     if not p or not p.Enabled then return false end
     local act = string.lower(p.ActionText or "")
-    if string.find(act, "collect") or string.find(act, "open") or string.find(act, "retrieve") or string.find(act, "harvest") or string.find(act, "take") or string.find(act, "inspect") then
+    if string.find(act, "collect") or string.find(act, "open") or string.find(act, "retrieve") or string.find(act, "harvest") or string.find(act, "take") or string.find(act, "inspect") or string.find(act, "talk") or string.find(act, "speak") or string.find(act, "read") then
         return false
     end
     if p:FindFirstAncestor("active") or p:FindFirstAncestor("Active") then
         return false
     end
-    if p:FindFirstAncestor("interactables") then
-        return true
-    end
     local obj = string.lower(p.ObjectText ~= "" and p.ObjectText or (p.Parent and p.Parent.Name or ""))
-    if string.find(act, "buy") or string.find(act, "view") or string.find(act, "purchase") or string.find(act, "c$") or string.find(obj, "c$") then
+    if string.find(act, "buy") or string.find(act, "view") or string.find(act, "purchase") or string.find(act, "c%$") or string.find(obj, "c%$") then
         return true
     end
     return false
@@ -787,100 +866,136 @@ local function purchaseItemAtLocation(targetPos, modelName, itemType)
     local char = LocalPlayer.Character
     local root = char and char:FindFirstChild("HumanoidRootPart")
     local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if not root then 
+    if not root then
         Hub.Notify("Shop", "Character root not found.", 2)
         return false
     end
-    
+
     -- UNEQUIP ROD/TOOLS BEFORE BUYING (Fisch prompt silently drops if a fishing rod is held!)
     if hum then
         hum:UnequipTools()
         task.wait(0.15)
     end
-    
+
     Hub.Notify("Shop", "Purchasing " .. modelName .. "...", 2)
     local originalCFrame = root.CFrame
-    
-    local function findPrompt(maxDist, centerPos)
-        local cleanTarget = string.lower(modelName):gsub("[%s%p]+", "")
-        -- 1. Check direct interactables folder
-        local interactables = Workspace:FindFirstChild("world") and Workspace.world:FindFirstChild("interactables")
-        if interactables then
-            for _, m in ipairs(interactables:GetChildren()) do
-                local cleanM = string.lower(m.Name):gsub("[%s%p]+", "")
-                if string.find(cleanM, cleanTarget, 1, true) or string.find(cleanTarget, cleanM, 1, true) then
-                    local p = m:FindFirstChildOfClass("ProximityPrompt") or m:FindFirstChild("PromptTemplate") or m:FindFirstChildWhichIsA("ProximityPrompt", true)
-                    if p and isStorePrompt(p) then return p end
-                end
-            end
-        end
+    local cleanTarget = string.lower(modelName):gsub("[%s%p]+", "")
 
-        -- 2. Check full Workspace descendants
-        for _, p in ipairs(Workspace:GetDescendants()) do
-            if p:IsA("ProximityPrompt") and isStorePrompt(p) then
-                local obj = p.ObjectText ~= "" and p.ObjectText or (p.Parent and p.Parent.Name or "")
-                local act = p.ActionText or ""
-                local cleanObj = string.lower(obj):gsub("[%s%p]+", "")
-                local cleanAct = string.lower(act):gsub("[%s%p]+", "")
-                
-                if string.find(cleanObj, cleanTarget, 1, true) 
-                   or string.find(cleanTarget, cleanObj, 1, true) 
-                   or string.find(cleanAct, cleanTarget, 1, true) then
-                    if maxDist and centerPos then
-                        local pPos = p.Parent:IsA("BasePart") and p.Parent.Position or p.Parent:GetPivot().Position
-                        if (pPos - centerPos).Magnitude <= maxDist then
-                            return p
-                        end
-                    else
-                        return p
-                    end
-                end
-            end
-        end
+    local function getPromptPos(p)
+        local par = p.Parent
+        if not par then return nil end
+        if par:IsA("BasePart") then return par.Position end
+        if par:IsA("Attachment") then return par.WorldPosition end
+        if par:IsA("Model") then return par:GetPivot().Position end
         return nil
     end
 
-    -- Step 1: Check if prompt is already loaded anywhere in workspace
-    local prompt = findPrompt(nil, nil)
+    local function findPrompt(maxDist, centerPos)
+        local exactMatch = nil
+        local bestPartial = nil
+        local bestDist = math.huge
 
-    -- Step 2: If not loaded yet or far away, teleport to target position and stream around it
+        local function consider(p, nameHint)
+            if not isStorePrompt(p) then return end
+            local pPos = getPromptPos(p)
+            if not pPos then return end
+            if maxDist and centerPos and (pPos - centerPos).Magnitude > maxDist then return end
+
+            local obj = p.ObjectText ~= "" and p.ObjectText or (p.Parent and p.Parent.Name or "")
+            local cleanObj = string.lower(obj):gsub("[%s%p]+", "")
+            local cleanHint = nameHint and string.lower(nameHint):gsub("[%s%p]+", "") or ""
+            local dist = centerPos and (pPos - centerPos).Magnitude or 0
+
+            if cleanObj == cleanTarget or cleanHint == cleanTarget then
+                if not exactMatch or dist < bestDist then
+                    exactMatch = p
+                    bestDist = dist
+                end
+                return
+            end
+
+            -- Only allow target inside object name (never short decor name inside target!)
+            if (#cleanObj >= 4 and string.find(cleanObj, cleanTarget, 1, true)) or (#cleanHint >= 4 and string.find(cleanHint, cleanTarget, 1, true)) then
+                if not bestPartial then
+                    bestPartial = p
+                end
+            end
+        end
+
+        local interactables = Workspace:FindFirstChild("world") and Workspace.world:FindFirstChild("interactables")
+        if interactables then
+            for _, m in ipairs(interactables:GetChildren()) do
+                for _, p in ipairs(m:GetDescendants()) do
+                    if p:IsA("ProximityPrompt") then
+                        consider(p, m.Name)
+                    end
+                end
+                local direct = m:FindFirstChildOfClass("ProximityPrompt")
+                if direct then
+                    consider(direct, m.Name)
+                end
+            end
+        end
+        if exactMatch then return exactMatch end
+
+        for _, p in ipairs(Workspace:GetDescendants()) do
+            if p:IsA("ProximityPrompt") then
+                consider(p, p.Parent and p.Parent.Name or "")
+            end
+        end
+        return exactMatch or bestPartial
+    end
+
+    -- Step 1: Only skip teleporting if an exact/local match is already within 180 studs of targetPos
+    local prompt = targetPos and findPrompt(180, targetPos) or findPrompt(nil, nil)
+
+    -- Step 2: Stream targetPos and search around it first
     if not prompt and targetPos then
         root.AssemblyLinearVelocity = Vector3.zero
         root.AssemblyAngularVelocity = Vector3.zero
+        root.Anchored = true
         root.CFrame = CFrame.new(targetPos + Vector3.new(0, 4, 0))
-        
-        -- Request streaming for this area
+
         pcall(function()
-            Workspace:RequestStreamAroundAsync(targetPos)
+            Workspace:RequestStreamAroundAsync(targetPos, 5)
         end)
-        
-        -- Poll up to 4.5 seconds with a generous 400-stud radius around targetPos
+
         local start = tick()
         while tick() - start < 4.5 do
-            prompt = findPrompt(400, targetPos)
+            prompt = findPrompt(250, targetPos)
             if prompt then break end
             task.wait(0.2)
         end
-        
-        -- Fallback: check workspace again now that streaming has completed
+
         if not prompt then
-            prompt = findPrompt(nil, nil)
+            prompt = findPrompt(450, targetPos)
         end
     end
 
     if not prompt then
+        root.Anchored = false
         root.AssemblyLinearVelocity = Vector3.zero
         root.CFrame = originalCFrame
         Hub.Notify("Shop", "Could not locate " .. modelName .. " store.", 3)
         return false
     end
 
-    -- Step 3: Teleport DIRECTLY in front of the prompt!
-    local promptPos = prompt.Parent:IsA("BasePart") and prompt.Parent.Position or prompt.Parent:GetPivot().Position
+    -- Step 3: Place player safely in front of prompt (ground-snapped, never inside decor/walls)
+    local promptPos = getPromptPos(prompt) or targetPos
+    local standPos = promptPos + Vector3.new(0, 2.5, 3.5)
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances = { char }
+    local floorHit = Workspace:Raycast(promptPos + Vector3.new(0, 6, 3.5), Vector3.new(0, -16, 0), rayParams)
+    if floorHit then
+        standPos = floorHit.Position + Vector3.new(0, 3.2, 0)
+    end
+
+    root.Anchored = false
     root.AssemblyLinearVelocity = Vector3.zero
     root.AssemblyAngularVelocity = Vector3.zero
-    root.CFrame = CFrame.new(promptPos + Vector3.new(0, 1.5, 3), promptPos)
-    task.wait(0.4)
+    root.CFrame = CFrame.lookAt(standPos, Vector3.new(promptPos.X, standPos.Y, promptPos.Z))
+    task.wait(0.35)
 
     pcall(function()
         fireproximityprompt(prompt)
@@ -1079,28 +1194,28 @@ task.spawn(function()
     end
 end)
 local IslandRegistry = {
-    { Name = "Moosewood", Pos = Vector3.new(467, 150, 230), LookAt = Vector3.new(382, 134, 240) },
-    { Name = "Roslit Bay", Pos = Vector3.new(-1460, 149, 701), LookAt = Vector3.new(-1480, 133, 715) },
-    { Name = "Sunstone Island", Pos = Vector3.new(-947, 135, -1120), LookAt = Vector3.new(-946, 133, -1117) },
-    { Name = "Terrapin Island", Pos = Vector3.new(-180, 142, 1950), LookAt = Vector3.new(-180, 142, 2010) },
-    { Name = "Snowcap Island", Pos = Vector3.new(2620, 150, 2400), LookAt = Vector3.new(2620, 142, 2460) },
+    { Name = "Moosewood", SpawnFolder = "Moosewood", Pos = Vector3.new(467, 150, 230), LookAt = Vector3.new(382, 134, 240) },
+    { Name = "Roslit Bay", SpawnFolder = "Roslit", Pos = Vector3.new(-1460, 149, 701), LookAt = Vector3.new(-1480, 133, 715) },
+    { Name = "Sunstone Island", SpawnFolder = "Sunstone", Pos = Vector3.new(-947, 135, -1120), LookAt = Vector3.new(-946, 133, -1117) },
+    { Name = "Terrapin Island", SpawnFolder = "Terrapin", Pos = Vector3.new(-180, 142, 1950), LookAt = Vector3.new(-180, 142, 2010) },
+    { Name = "Snowcap Island", SpawnFolder = "Snowcap", Pos = Vector3.new(2620, 150, 2400), LookAt = Vector3.new(2620, 142, 2460) },
     { Name = "Mushgrove Swamp", Pos = Vector3.new(2697, 164, -757), LookAt = Vector3.new(2450, 134, -760) },
-    { Name = "Ancient Isle", Pos = Vector3.new(5943, 335, 339), LookAt = Vector3.new(5950, 335, 400) },
-    { Name = "Forsaken Shores", Pos = Vector3.new(-2840, 137, 1580), LookAt = Vector3.new(-2840, 137, 1650) },
+    { Name = "Ancient Isle", SpawnFolder = "AncientIsle", Pos = Vector3.new(5943, 335, 339), LookAt = Vector3.new(5950, 335, 400) },
+    { Name = "Forsaken Shores", SpawnFolder = "Forsaken Shores", Pos = Vector3.new(-2840, 137, 1580), LookAt = Vector3.new(-2840, 137, 1650) },
     { Name = "Brine Pool", Pos = Vector3.new(-1788, -119, -3385), LookAt = Vector3.new(-1790, -143, -3460) },
-    { Name = "Desolate Deep", Pos = Vector3.new(-1642, -182, -2843), LookAt = Vector3.new(-1642, -182, -2890) },
-    { Name = "The Depths", Pos = Vector3.new(999, -749, 1307), LookAt = Vector3.new(990, -710, 1280) },
-    { Name = "Vertigo (Ledge & Angler)", Pos = Vector3.new(-110, -512, 1060), LookAt = Vector3.new(-110, -512, 1140) },
-    { Name = "Atlantis (Poseidon Temple)", Pos = Vector3.new(-4281, -830, 1052), LookAt = Vector3.new(-4281, -830, 1120) },
+    { Name = "Desolate Deep", SpawnFolder = "DesolateDeep", Pos = Vector3.new(-1642, -182, -2843), LookAt = Vector3.new(-1642, -182, -2890) },
+    { Name = "The Depths", SpawnFolder = "The Depths", Pos = Vector3.new(999, -749, 1307), LookAt = Vector3.new(990, -710, 1280) },
+    { Name = "Vertigo (Ledge & Angler)", SpawnFolder = "Vertigo", Pos = Vector3.new(-110, -512, 1060), LookAt = Vector3.new(-110, -512, 1140) },
+    { Name = "Atlantis (Poseidon Temple)", SpawnFolder = "Atlantis", Pos = Vector3.new(-4281, -830, 1052), LookAt = Vector3.new(-4281, -830, 1120) },
     { Name = "Zeus's Sanctuary", Pos = Vector3.new(-4308, -621, 2716), LookAt = Vector3.new(-4308, -621, 2780) },
     { Name = "Cursed Isle (Scarecrow Town)", Pos = Vector3.new(-14972, 155, -9410), LookAt = Vector3.new(-14972, 155, -9480) },
-    { Name = "Glacial Grotto", Pos = Vector3.new(19983, 1169, 5523), LookAt = Vector3.new(19983, 1169, 5580) },
+    { Name = "Glacial Grotto", SpawnFolder = "GlacialGrotto", Pos = Vector3.new(19983, 1169, 5523), LookAt = Vector3.new(19983, 1169, 5580) },
     { Name = "Boreal Pines (Ground Level)", Pos = Vector3.new(21606, 215, 3996), LookAt = Vector3.new(21606, 215, 4050) },
-    { Name = "Volcanic Vents (Safe Ledge)", Pos = Vector3.new(-2645, -1850, 818), LookAt = Vector3.new(-2645, -1850, 880) },
+    { Name = "Volcanic Vents (Safe Ledge)", SpawnFolder = "Volcanic Vents", Pos = Vector3.new(-2645, -1850, 818), LookAt = Vector3.new(-2645, -1850, 880) },
     { Name = "The Arch", Pos = Vector3.new(1000, 135, -1250), LookAt = Vector3.new(1000, 135, -1320) },
     { Name = "Statue of Sovereign (Pedestal)", Pos = Vector3.new(-32, 165, -1135), LookAt = Vector3.new(-32, 165, -1200) },
-    { Name = "Scoria Reach (True Island)", Pos = Vector3.new(-5219, 165, -1520), LookAt = Vector3.new(-5219, 165, -1580) },
-    { Name = "Keepers Altar", Pos = Vector3.new(1300, -805, -250), LookAt = Vector3.new(1300, -805, -310) },
+    { Name = "Scoria Reach (True Island)", SpawnFolder = "Scoria Reach", Pos = Vector3.new(-5219, 165, -1520), LookAt = Vector3.new(-5219, 165, -1580) },
+    { Name = "Keepers Altar", SpawnFolder = "Keepers Altar", Pos = Vector3.new(1300, -805, -250), LookAt = Vector3.new(1300, -805, -310) },
     { Name = "Grand Reef (Coral Island)", Pos = Vector3.new(-3618, 142, 502), LookAt = Vector3.new(-3680, 142, 502) }
 }
 
@@ -1165,41 +1280,89 @@ local PoiRegistry = {
     { Name = "Vertigo Waterfall", Pos = Vector3.new(-140, -510, 1090) }
 }
 
-safeTeleport = function(pos, lookAt)
+safeTeleport = function(pos, lookAt, opts)
     if not pos then return end
-    pcall(function()
-        local char = LocalPlayer.Character
-        local root = char and char:FindFirstChild("HumanoidRootPart")
-        if not root then return end
+    task.spawn(function()
+        pcall(function()
+            local char = LocalPlayer.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            if not root then return end
 
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.AssemblyAngularVelocity = Vector3.zero
-        root.Anchored = true
+            -- Dismount seat / clear zipline attachments cleanly like TeleportPlayerClient
+            pcall(function() ReplicatedStorage.events.exitzipline:Fire() end)
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            if hum and hum.SeatPart then
+                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+                task.wait()
+            end
 
-        if Workspace.StreamingEnabled then
-            pcall(function()
-                Workspace:RequestStreamAroundAsync(pos, 5)
-            end)
-        end
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+            root.Anchored = true
 
-        local targetCFrame
-        if lookAt then
-            targetCFrame = CFrame.lookAt(pos + Vector3.new(0, 3.5, 0), Vector3.new(lookAt.X, pos.Y + 3.5, lookAt.Z))
-        else
-            targetCFrame = CFrame.new(pos + Vector3.new(0, 3.5, 0))
-        end
+            if Workspace.StreamingEnabled then
+                pcall(function()
+                    Workspace:RequestStreamAroundAsync(pos, 5)
+                end)
+                task.wait(0.25)
+            end
 
-        root.CFrame = targetCFrame
+            local finalPos = pos
+            local w = Workspace:FindFirstChild("world")
 
-        task.delay(0.25, function()
+            -- Resolve live spawn part if SpawnFolder is provided
+            if opts and opts.SpawnFolder and w and w:FindFirstChild("spawns") then
+                local folder = w.spawns:FindFirstChild(opts.SpawnFolder)
+                local sp = folder and folder:FindFirstChildWhichIsA("BasePart", true)
+                if sp then
+                    finalPos = sp.Position
+                end
+            end
+
+            -- Resolve live NPC position if NpcName is provided
+            if opts and opts.NpcName and w and w:FindFirstChild("npcs") then
+                local cleanNpc = string.lower(opts.NpcName:gsub("%s*%b()", "")):gsub("[%s%p]+", "")
+                for _, item in ipairs(w.npcs:GetDescendants()) do
+                    if item:IsA("Model") and item:FindFirstChildOfClass("Humanoid") then
+                        local cn = string.lower(item.Name):gsub("[%s%p]+", "")
+                        if cn == cleanNpc or string.find(cn, cleanNpc, 1, true) then
+                            finalPos = item:GetPivot().Position + Vector3.new(0, 0, 3.5)
+                            break
+                        end
+                    end
+                end
+            end
+
+            -- Snap cleanly to ground above any terrain/floor so we never clip into walls/rocks
+            local rayParams = RaycastParams.new()
+            rayParams.FilterType = Enum.RaycastFilterType.Exclude
+            rayParams.FilterDescendantsInstances = { char }
+            rayParams.IgnoreWater = true
+            local groundHit = Workspace:Raycast(finalPos + Vector3.new(0, 14, 0), Vector3.new(0, -80, 0), rayParams)
+            if groundHit then
+                finalPos = groundHit.Position + Vector3.new(0, 3.5, 0)
+            else
+                finalPos = finalPos + Vector3.new(0, 3.5, 0)
+            end
+
+            local targetCFrame
+            if lookAt then
+                targetCFrame = CFrame.lookAt(finalPos, Vector3.new(lookAt.X, finalPos.Y, lookAt.Z))
+            else
+                targetCFrame = CFrame.new(finalPos)
+            end
+
+            char:PivotTo(targetCFrame)
+            task.wait(0.2)
+
             if root and root.Parent then
                 root.AssemblyLinearVelocity = Vector3.zero
                 root.AssemblyAngularVelocity = Vector3.zero
                 root.Anchored = false
             end
-        end)
 
-        Hub.Notify("Teleport", "Arrived safely at destination.", 2)
+            Hub.Notify("Teleport", "Arrived safely at destination.", 2)
+        end)
     end)
 end
 
@@ -1615,7 +1778,7 @@ Hub.CreateDropdown(tpTab, "Select Area", islandOptions, islandOptions[1], functi
 end)
 Hub.CreateButton(tpTab, "Teleport to Area", function()
     if selectedIsland then
-        safeTeleport(selectedIsland.Pos, selectedIsland.LookAt)
+        safeTeleport(selectedIsland.Pos, selectedIsland.LookAt, { SpawnFolder = selectedIsland.SpawnFolder })
     end
 end)
 
@@ -1636,7 +1799,7 @@ Hub.CreateDropdown(tpTab, "Select NPC", npcOptions, npcOptions[1], function(val)
 end)
 Hub.CreateButton(tpTab, "Teleport to NPC", function()
     if selectedNpc then
-        safeTeleport(selectedNpc.Pos)
+        safeTeleport(selectedNpc.Pos, nil, { NpcName = selectedNpc.Name })
     end
 end)
 
