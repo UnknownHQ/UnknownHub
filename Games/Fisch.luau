@@ -175,8 +175,8 @@ pcall(function()
         local origStartMinigame = LureShakeController.StartMinigame
         LureShakeController.StartMinigame = function(self, config, ...)
             if Config.AutoShake and typeof(config) == "table" then
-                -- Keep ShakeScale at 1.0 so the shake button stays normal size
-                config.ShakeScale = 1.0
+                -- 1.4x ShakeScale lowers internal debounce to ~178ms without making the button huge
+                config.ShakeScale = 1.4
             end
             return origStartMinigame(self, config, ...)
         end
@@ -437,13 +437,12 @@ local function executeCast()
     end)
 end
 
--- 2. Constant Auto Shake Engine (Synced to 0.25s controller duration at ShakeScale=1)
+-- 2. Constant Auto Shake Engine (Synced to 1.4x ShakeScale -> ~178ms debounce)
 local function processShakeMinigame()
     if not Config.AutoShake then return end
     if not isShakingActive() then return end
 
-    -- 280ms cadence cleanly clears LureShakeController's 0.25s (0.25 / ShakeScale) debounce without spamming
-    if tick() - lastShakeTick < 0.28 then return end
+    if tick() - lastShakeTick < 0.19 then return end
 
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     local shakeUI = playerGui and playerGui:FindFirstChild("shakeui")
@@ -468,35 +467,28 @@ local function processShakeMinigame()
     end)
 end
 
--- 3. Reliable Auto Reel Engine (Waits for active+ready, FPS-independent progress, clean on 2nd+ cast)
-local function processReelMinigame(activeReel, dt)
-    if not Config.AutoReel or not activeReel then return end
-    -- Never mutate modifiers before StartReel finishes its ready/preload coroutine or after EndMinigame
-    if not activeReel.active or not activeReel.ready then return end
+-- 3. Instant Start Auto Reel Engine (Finishes immediately once loaded & Reeling, no giant bar)
+local function processReelMinigame(activeReel)
+    if not Config.AutoReel or not activeReel or activeReel._uhFinished then return end
+    if not activeReel.loaded then return end
 
+    local char = LocalPlayer.Character
+    local isReeling = char and char:GetAttribute("Reeling") == true
+    local readyToFinish = (activeReel.active and activeReel.ready) or (isReeling and (activeReel._preload_tasks or 0) <= 0)
+    if not readyToFinish then return end
+
+    activeReel._uhFinished = true
     pcall(function()
-        if not activeReel._uhBarLocked then
-            activeReel._uhBarLocked = true
-            if activeReel.AddModifier then
-                activeReel:AddModifier("barSize", "force", 1)
-            end
+        if activeReel.reel then
+            activeReel.reel.Enabled = false
         end
-        activeReel.barSize = 1
-        activeReel.barPosition = 0.5
-        activeReel.onbar = true
         activeReel.perfect = true
-
-        if activeReel.core and activeReel.core.minigame and activeReel.core.minigame._progressModifier then
-            local p = activeReel.core.minigame._progressModifier
-            if (activeReel.progress or 0) < 100 then
-                p.Value = p.Value + math.max((dt or 0.016) * 180, 2.5)
-            end
-        end
+        activeReel:EndMinigame(true)
     end)
 end
 
 -- Master Automation Heartbeat
-RunService.Heartbeat:Connect(function(dt)
+RunService.Heartbeat:Connect(function()
     pcall(function()
         local char = LocalPlayer.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -506,10 +498,8 @@ RunService.Heartbeat:Connect(function(dt)
         local isShaking = isShakingActive()
 
         if activeReel then
-            if activeReel.active and activeReel.ready then
-                hadActiveReel = true
-                processReelMinigame(activeReel, dt)
-            end
+            hadActiveReel = true
+            processReelMinigame(activeReel)
         else
             if hadActiveReel then
                 -- Reel just ended / catch complete!
