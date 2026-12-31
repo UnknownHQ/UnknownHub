@@ -381,8 +381,8 @@ local function executeCast()
     local ar = getActiveReel()
     if ar and ar.active then return end
     if isShakingActive() then return end
-    if tick() - lastCastTick < 2.2 then return end
-    if tick() - lastCatchTick < 0.6 then return end
+    if tick() - lastCastTick < 3.0 then return end
+    if tick() - lastCatchTick < 0.8 then return end
 
     local rod = ensureRodEquipped()
     if not rod then return end
@@ -399,6 +399,7 @@ local function executeCast()
     end
 
     isCasting = true
+    lastCastTick = tick()
     task.spawn(function()
         pcall(function()
             local values = rod:FindFirstChild("values")
@@ -425,9 +426,10 @@ local function executeCast()
                 end)
                 if ok and res ~= false then
                     lastCastTick = tick()
+                    -- Allow bobber/shakeui to replicate before next cast check
+                    task.wait(0.35)
                 else
-                    -- Short retry backoff if server rejected cast
-                    lastCastTick = tick() - 1.5
+                    lastCastTick = tick() - 1.8
                 end
             end
         end)
@@ -435,23 +437,13 @@ local function executeCast()
     end)
 end
 
--- 2. Constant Auto Shake Engine (Remote + Activated Sync, Normal Button Size)
-local lastShakeRemoteTick = 0
+-- 2. Constant Auto Shake Engine (Synced to 0.25s controller duration at ShakeScale=1)
 local function processShakeMinigame()
     if not Config.AutoShake then return end
     if not isShakingActive() then return end
 
-    -- Fire LureShake/Shake remote directly at 120ms cadence so server never stalls
-    if tick() - lastShakeRemoteTick >= 0.12 then
-        lastShakeRemoteTick = tick()
-        pcall(function()
-            local net = require(ReplicatedStorage.packages.Net)
-            net:RemoteEvent("LureShake/Shake"):FireServer()
-        end)
-    end
-
-    -- Also trigger button Activated at 260ms cadence (matches 0.25s controller duration at ShakeScale=1)
-    if tick() - lastShakeTick < 0.26 then return end
+    -- 280ms cadence cleanly clears LureShakeController's 0.25s (0.25 / ShakeScale) debounce without spamming
+    if tick() - lastShakeTick < 0.28 then return end
 
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     local shakeUI = playerGui and playerGui:FindFirstChild("shakeui")
