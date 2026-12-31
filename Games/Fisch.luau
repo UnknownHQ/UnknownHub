@@ -1536,28 +1536,28 @@ task.spawn(function()
     end
 end)
 local IslandRegistry = {
-    { Name = "Moosewood", SpawnFolder = "Moosewood", Pos = Vector3.new(467, 150, 230), LookAt = Vector3.new(382, 134, 240) },
-    { Name = "Roslit Bay", SpawnFolder = "Roslit", Pos = Vector3.new(-1460, 149, 701), LookAt = Vector3.new(-1480, 133, 715) },
-    { Name = "Sunstone Island", SpawnFolder = "Sunstone", Pos = Vector3.new(-947, 135, -1120), LookAt = Vector3.new(-946, 133, -1117) },
-    { Name = "Terrapin Island", SpawnFolder = "Terrapin", Pos = Vector3.new(-180, 142, 1950), LookAt = Vector3.new(-180, 142, 2010) },
-    { Name = "Snowcap Island", SpawnFolder = "Snowcap", Pos = Vector3.new(2620, 150, 2400), LookAt = Vector3.new(2620, 142, 2460) },
-    { Name = "Mushgrove Swamp", Pos = Vector3.new(2697, 164, -757), LookAt = Vector3.new(2450, 134, -760) },
-    { Name = "Ancient Isle", SpawnFolder = "AncientIsle", Pos = Vector3.new(5943, 335, 339), LookAt = Vector3.new(5950, 335, 400) },
+    { Name = "Moosewood", SpawnFolder = "Moosewood", Pos = Vector3.new(497, 157, 234), LookAt = Vector3.new(382, 134, 240) },
+    { Name = "Roslit Bay", SpawnFolder = "Roslit", Pos = Vector3.new(-1460, 135, 701), LookAt = Vector3.new(-1480, 133, 715) },
+    { Name = "Sunstone Island", SpawnFolder = "Sunstone", Pos = Vector3.new(-1060, 136, -1148), LookAt = Vector3.new(-946, 133, -1117) },
+    { Name = "Terrapin Island", SpawnFolder = "Terrapin", Pos = Vector3.new(57, 202, 1939), LookAt = Vector3.new(57, 202, 2000) },
+    { Name = "Snowcap Island", SpawnFolder = "Snowcap", Pos = Vector3.new(2620, 146, 2400), LookAt = Vector3.new(2620, 146, 2460) },
+    { Name = "Mushgrove Swamp", Pos = Vector3.new(2661, 134, -749), LookAt = Vector3.new(2519, 159, -892) },
+    { Name = "Ancient Isle", SpawnFolder = "AncientIsle", Pos = Vector3.new(6066, 199, 320), LookAt = Vector3.new(5950, 199, 400) },
     { Name = "Forsaken Shores", SpawnFolder = "Forsaken Shores", Pos = Vector3.new(-2840, 137, 1580), LookAt = Vector3.new(-2840, 137, 1650) },
-    { Name = "Brine Pool", Pos = Vector3.new(-1788, -119, -3385), LookAt = Vector3.new(-1790, -143, -3460) },
-    { Name = "Desolate Deep", SpawnFolder = "DesolateDeep", Pos = Vector3.new(-1642, -182, -2843), LookAt = Vector3.new(-1642, -182, -2890) },
-    { Name = "The Depths", SpawnFolder = "The Depths", Pos = Vector3.new(999, -749, 1307), LookAt = Vector3.new(990, -710, 1280) },
-    { Name = "Vertigo (Ledge & Angler)", SpawnFolder = "Vertigo", Pos = Vector3.new(-110, -512, 1060), LookAt = Vector3.new(-110, -512, 1140) },
-    { Name = "Atlantis (Poseidon Temple)", SpawnFolder = "Atlantis", Pos = Vector3.new(-4281, -830, 1052), LookAt = Vector3.new(-4281, -830, 1120) },
-    { Name = "Zeus's Sanctuary", Pos = Vector3.new(-4308, -621, 2716), LookAt = Vector3.new(-4308, -621, 2780) },
-    { Name = "Cursed Isle (Scarecrow Town)", Pos = Vector3.new(-14972, 155, -9410), LookAt = Vector3.new(-14972, 155, -9480) },
-    { Name = "Glacial Grotto", SpawnFolder = "GlacialGrotto", Pos = Vector3.new(19983, 1169, 5523), LookAt = Vector3.new(19983, 1169, 5580) },
-    { Name = "Boreal Pines (Ground Level)", Pos = Vector3.new(21606, 215, 3996), LookAt = Vector3.new(21606, 215, 4050) },
-    { Name = "Volcanic Vents (Safe Ledge)", SpawnFolder = "Volcanic Vents", Pos = Vector3.new(-2645, -1850, 818), LookAt = Vector3.new(-2645, -1850, 880) },
-    { Name = "The Arch", Pos = Vector3.new(1000, 135, -1250), LookAt = Vector3.new(1000, 135, -1320) },
-    { Name = "Statue of Sovereign (Pedestal)", Pos = Vector3.new(-32, 165, -1135), LookAt = Vector3.new(-32, 165, -1200) },
+    { Name = "Brine Pool", Pos = Vector3.new(-1788, -142, -3385), LookAt = Vector3.new(-1790, -142, -3460) },
+    { Name = "Desolate Deep", SpawnFolder = "DesolateDeep", Pos = Vector3.new(-1667, -217, -2839), LookAt = Vector3.new(-1642, -217, -2890) },
+    { Name = "The Depths", SpawnFolder = "The Depths", Pos = Vector3.new(962, -710, 1291), LookAt = Vector3.new(990, -710, 1280) },
+    { Name = "Vertigo (Ledge & Angler)", SpawnFolder = "Vertigo", Pos = Vector3.new(-79, -482, 1040), LookAt = Vector3.new(-110, -482, 1140) },
+    { Name = "Atlantis (Poseidon Temple)", SpawnFolder = "Atlantis", Pos = Vector3.new(-4278, -606, 1776), LookAt = Vector3.new(-4278, -606, 1840) },
+    { Name = "Zeus's Sanctuary", Pos = Vector3.new(-4308, -617, 2716), LookAt = Vector3.new(-4308, -617, 2780) },
+    { Name = "Cursed Isle (Scarecrow Town)", Pos = Vector3.new(1903, 179, 1278), LookAt = Vector3.new(1903, 179, 1340) },
+    { Name = "Glacial Grotto", SpawnFolder = "GlacialGrotto", Pos = Vector3.new(19903, 1157, 5510), LookAt = Vector3.new(19983, 1157, 5580) },
+    { Name = "Boreal Pines (Ground Level)", Pos = Vector3.new(21606, 250, 3996), LookAt = Vector3.new(21606, 250, 4050) },
+    { Name = "Volcanic Vents (Safe Ledge)", SpawnFolder = "Volcanic Vents", Pos = Vector3.new(-3377, -2263, 3822), LookAt = Vector3.new(-3377, -2263, 3880) },
+    { Name = "The Arch", Pos = Vector3.new(1082, 135, -1294), LookAt = Vector3.new(1082, 135, -1350) },
+    { Name = "Statue of Sovereign (Pedestal)", Pos = Vector3.new(-33, 236, -1135), LookAt = Vector3.new(-33, 236, -1200) },
     { Name = "Scoria Reach (True Island)", SpawnFolder = "Scoria Reach", Pos = Vector3.new(-5219, 165, -1520), LookAt = Vector3.new(-5219, 165, -1580) },
-    { Name = "Keepers Altar", SpawnFolder = "Keepers Altar", Pos = Vector3.new(1300, -805, -250), LookAt = Vector3.new(1300, -805, -310) },
+    { Name = "Keepers Altar", SpawnFolder = "Keepers Altar", Pos = Vector3.new(1298, -807, -308), LookAt = Vector3.new(1300, -807, -350) },
     { Name = "Grand Reef (Coral Island)", Pos = Vector3.new(-3618, 142, 502), LookAt = Vector3.new(-3680, 142, 502) }
 }
 
@@ -1615,10 +1615,10 @@ local PoiRegistry = {
     { Name = "Moosewood Docks", Pos = Vector3.new(358, 132, 199) },
     { Name = "Moosewood Lighthouse", Pos = Vector3.new(480, 175, 300) },
     { Name = "Rod Crafting Table", Pos = Vector3.new(1350, 135, -1250) },
-    { Name = "Roslit Volcano Crater", Pos = Vector3.new(-1900, 165, 300) },
-    { Name = "Snowcap Peak", Pos = Vector3.new(2650, 280, 2550) },
+    { Name = "Roslit Volcano Crater", Pos = Vector3.new(-1910, 168, 310) },
+    { Name = "Snowcap Peak", Pos = Vector3.new(2650, 182, 2550) },
     { Name = "Sunstone Docks", Pos = Vector3.new(-946, 131, -1117) },
-    { Name = "Sunstone Lighthouse", Pos = Vector3.new(-900, 230, -1200) },
+    { Name = "Sunstone Lighthouse", Pos = Vector3.new(-900, 310, -1200) },
     { Name = "Vertigo Waterfall", Pos = Vector3.new(-140, -510, 1090) }
 }
 
@@ -1655,8 +1655,9 @@ safeTeleport = function(pos, lookAt, opts)
 
             local rayParams = RaycastParams.new()
             rayParams.FilterType = Enum.RaycastFilterType.Exclude
-            rayParams.FilterDescendantsInstances = { char }
+            rayParams.FilterDescendantsInstances = { char, Workspace:FindFirstChild("zones") }
             rayParams.IgnoreWater = true
+            rayParams.RespectCanCollide = true
 
             -- Wait up to 1.5s for floor geometry to stream in under pos
             local streamStart = tick()
@@ -1670,49 +1671,42 @@ safeTeleport = function(pos, lookAt, opts)
             local finalPos = pos
             local w = Workspace:FindFirstChild("world")
 
+            local usedOfficialSpawn = false
             -- Resolve live spawn part if SpawnFolder is provided (after streaming!)
             if opts and opts.SpawnFolder and w and w:FindFirstChild("spawns") then
                 local folder = w.spawns:FindFirstChild(opts.SpawnFolder)
                 local sp = folder and folder:FindFirstChildWhichIsA("BasePart", true)
                 if sp then
-                    finalPos = sp.Position
-                end
-            elseif opts and opts.ZoneName then
-                local zonesFolder = Workspace:FindFirstChild("zones") and Workspace.zones:FindFirstChild("player")
-                if zonesFolder then
-                    local cleanZone = string.lower(opts.ZoneName:gsub("%s*%b()", "")):gsub("[%s%p]+", "")
-                    for _, zp in ipairs(zonesFolder:GetChildren()) do
-                        if zp:IsA("BasePart") then
-                            local cz = string.lower(zp.Name):gsub("[%s%p]+", "")
-                            if cz == cleanZone or string.find(cz, cleanZone, 1, true) then
-                                finalPos = zp.Position
-                                break
-                            end
-                        end
-                    end
+                    finalPos = sp.Position + Vector3.new(0, 3.5, 0)
+                    usedOfficialSpawn = true
                 end
             end
 
-            -- Resolve live NPC position if NpcName is provided (after streaming!)
+            -- Resolve live NPC position if NpcName is provided (only if within 120 studs of expected pos)
             if opts and opts.NpcName and w and w:FindFirstChild("npcs") then
                 local cleanNpc = string.lower(opts.NpcName:gsub("%s*%b()", "")):gsub("[%s%p]+", "")
                 for _, item in ipairs(w.npcs:GetDescendants()) do
                     if item:IsA("Model") and item:FindFirstChildOfClass("Humanoid") then
                         local cn = string.lower(item.Name):gsub("[%s%p]+", "")
                         if cn == cleanNpc or string.find(cn, cleanNpc, 1, true) then
-                            finalPos = item:GetPivot().Position + Vector3.new(0, 0, 3.5)
+                            local npcPos = item:GetPivot().Position
+                            if (npcPos - pos).Magnitude < 120 then
+                                finalPos = npcPos + Vector3.new(0, 0, 3.5)
+                            end
                             break
                         end
                     end
                 end
             end
 
-            -- Snap cleanly to ground (+4 to -30) so cave ceilings never catch the raycast
-            local groundHit = Workspace:Raycast(finalPos + Vector3.new(0, 4, 0), Vector3.new(0, -30, 0), rayParams)
-            if groundHit then
-                finalPos = groundHit.Position + Vector3.new(0, 3.5, 0)
-            else
-                finalPos = finalPos + Vector3.new(0, 3.5, 0)
+            -- Snap cleanly to solid collidable ground (+4 to -30), skipping Lava
+            if not usedOfficialSpawn then
+                local groundHit = Workspace:Raycast(finalPos + Vector3.new(0, 4, 0), Vector3.new(0, -30, 0), rayParams)
+                if groundHit and groundHit.Instance and not string.find(string.lower(groundHit.Instance.Name), "lava", 1, true) then
+                    finalPos = groundHit.Position + Vector3.new(0, 3.5, 0)
+                else
+                    finalPos = finalPos + Vector3.new(0, 3.5, 0)
+                end
             end
 
             -- For AutoFarm spots, snap to nearest shoreline/dock facing open water
