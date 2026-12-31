@@ -88,11 +88,10 @@ local currentBestSpot
 local safeTeleport
 
 local Config = {
-    -- Auto Fishing (Always Maximum Effect)
+    -- Auto Fishing
     AutoCast = false,
     CastPower = 100,
     AutoShake = false,
-    ShakeDelayMs = 230,
     AutoReel = false,
     AutoEquipRod = true,
     DisableCastAnim = true,
@@ -107,9 +106,12 @@ local Config = {
     AutoSell = false,
     AutoSellInterval = 60,
 
-    -- Movement & Utility
+    -- Misc
+    FreezeCharacter = false,
     WalkOnWater = false,
     InfiniteOxygen = false,
+    Fullbright = false,
+    RemoveFog = false,
     WalkSpeed = 16,
     JumpPower = 50
 }
@@ -197,6 +199,45 @@ pcall(function()
                 end
             end
             return origStartReel(...)
+        end
+    end
+end)
+
+pcall(function()
+    local StabController = require(ReplicatedStorage.client.legacyControllers.StabController)
+    if StabController then
+        StabController._OrigStartReel = StabController._OrigStartReel or StabController.StartReel
+        local origStartStab = StabController._OrigStartReel
+        StabController.StartReel = function(...)
+            local args = {...}
+            if Config.AutoReel then
+                for _, arg in ipairs(args) do
+                    if typeof(arg) == "table" and arg.stats then
+                        arg.stats.StartingProgress = math.max(arg.stats.StartingProgress or 20, 92)
+                        arg.stats.ProgressSpeed = math.max(arg.stats.ProgressSpeed or 0, 260)
+                        arg.stats.Control = math.max(arg.stats.Control or 0, 1.0)
+                        break
+                    end
+                end
+            end
+            return origStartStab(...)
+        end
+    end
+end)
+
+pcall(function()
+    local FishingRodClient = require(ReplicatedStorage.client.legacyControllers.FishingRodController.FishingRodClient)
+    if FishingRodClient then
+        FishingRodClient._OrigPlayAnimation = FishingRodClient._OrigPlayAnimation or FishingRodClient.PlayAnimation
+        local origPlayAnim = FishingRodClient._OrigPlayAnimation
+        FishingRodClient.PlayAnimation = function(self, animName, ...)
+            if Config.DisableCastAnim and type(animName) == "string" then
+                local low = string.lower(animName)
+                if low == "fling" or low == "cast" then
+                    return nil
+                end
+            end
+            return origPlayAnim(self, animName, ...)
         end
     end
 end)
@@ -302,13 +343,22 @@ local reelStartTick = 0
 local hadActiveReel = false
 local instantReelDispatched = false
 
--- Helper: Retrieve active ReelController object (only while reel UI/instance is alive)
+-- Helper: Retrieve active ReelController or StabController object (only while UI/instance is alive)
 local function getActiveReel()
     local ok, rc = pcall(function()
         return require(ReplicatedStorage.client.legacyControllers.ReelController)
     end)
     if ok and rc and rc.ActiveReel then
         local ar = rc.ActiveReel
+        if ar.reel and ar.reel.Parent then
+            return ar
+        end
+    end
+    local okStab, sc = pcall(function()
+        return require(ReplicatedStorage.client.legacyControllers.StabController)
+    end)
+    if okStab and sc and sc.ActiveReel then
+        local ar = sc.ActiveReel
         if ar.reel and ar.reel.Parent then
             return ar
         end
@@ -568,12 +618,11 @@ local function executeCast()
     end)
 end
 
--- 2. Constant Auto Shake Engine (Configurable cadence; ~230ms default near 0.25s server floor)
+-- 2. Constant Auto Shake Engine (Fastest safe ~200ms cadence)
 local function processShakeMinigame()
     if not Config.AutoShake then return end
     if not isShakingActive() then return end
-    local delaySec = math.clamp((Config.ShakeDelayMs or 230) / 1000, 0.20, 0.45)
-    if tick() - lastShakeTick < delaySec then return end
+    if tick() - lastShakeTick < 0.20 then return end
 
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     local shakeUI = playerGui and playerGui:FindFirstChild("shakeui")
@@ -690,6 +739,38 @@ local function getInventorySellValue()
     return val
 end
 
+local function formatComma(n)
+    return tostring(math.floor(tonumber(n) or 0)):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "")
+end
+
+local function updateBackpackValueLabel()
+    pcall(function()
+        local pg = LocalPlayer:FindFirstChild("PlayerGui")
+        local bp = pg and pg:FindFirstChild("backpack")
+        local inv = bp and bp:FindFirstChild("inventory")
+        local topbar = inv and inv:FindFirstChild("Topbar")
+        local lbl = topbar and topbar:FindFirstChild("Label")
+        if lbl and lbl:IsA("TextLabel") then
+            local baseText = (lbl.Text or ""):gsub("%s*|%s*[%d,]+%s*C%$$", "")
+            local val = getInventorySellValue()
+            lbl.Text = baseText .. " | " .. formatComma(val) .. " C$"
+        end
+    end)
+end
+
+task.spawn(function()
+    while true do
+        task.wait(2.5)
+        pcall(function()
+            local pg = LocalPlayer:FindFirstChild("PlayerGui")
+            local bp = pg and pg:FindFirstChild("backpack")
+            if bp and bp.Enabled then
+                updateBackpackValueLabel()
+            end
+        end)
+    end
+end)
+
 local function executeAutoSell()
     local sold = false
     pcall(function()
@@ -743,6 +824,85 @@ local function toggleWaterWalk(enable)
     end)
 end
 
+local savedLighting = {
+    Brightness = Lighting.Brightness,
+    ClockTime = Lighting.ClockTime,
+    GlobalShadows = Lighting.GlobalShadows,
+    OutdoorAmbient = Lighting.OutdoorAmbient,
+    FogEnd = Lighting.FogEnd,
+    FogStart = Lighting.FogStart
+}
+local savedAtmospheres = {}
+
+local function setFreezeCharacter(enable)
+    pcall(function()
+        local char = LocalPlayer.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if root then
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+            root.Anchored = enable
+        end
+    end)
+end
+
+LocalPlayer.CharacterAdded:Connect(function(char)
+    if Config.FreezeCharacter then
+        local root = char:WaitForChild("HumanoidRootPart", 5)
+        if root then
+            root.Anchored = true
+        end
+    end
+end)
+
+local function setFullbright(enable)
+    pcall(function()
+        if enable then
+            savedLighting.Brightness = Lighting.Brightness
+            savedLighting.ClockTime = Lighting.ClockTime
+            savedLighting.GlobalShadows = Lighting.GlobalShadows
+            savedLighting.OutdoorAmbient = Lighting.OutdoorAmbient
+            Lighting.Brightness = 2
+            Lighting.ClockTime = 14
+            Lighting.GlobalShadows = false
+            Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
+        else
+            Lighting.Brightness = savedLighting.Brightness
+            Lighting.ClockTime = savedLighting.ClockTime
+            Lighting.GlobalShadows = savedLighting.GlobalShadows
+            Lighting.OutdoorAmbient = savedLighting.OutdoorAmbient
+        end
+    end)
+end
+
+local function setRemoveFog(enable)
+    pcall(function()
+        if enable then
+            savedLighting.FogEnd = Lighting.FogEnd
+            savedLighting.FogStart = Lighting.FogStart
+            Lighting.FogStart = 100000
+            Lighting.FogEnd = 100000
+            for _, inst in ipairs(Lighting:GetChildren()) do
+                if inst:IsA("Atmosphere") then
+                    if savedAtmospheres[inst] == nil then
+                        savedAtmospheres[inst] = inst.Density
+                    end
+                    inst.Density = 0
+                end
+            end
+        else
+            Lighting.FogStart = savedLighting.FogStart
+            Lighting.FogEnd = savedLighting.FogEnd
+            for inst, dens in pairs(savedAtmospheres) do
+                if inst and inst.Parent then
+                    inst.Density = dens
+                end
+            end
+            table.clear(savedAtmospheres)
+        end
+    end)
+end
+
 RunService.RenderStepped:Connect(function()
     pcall(function()
         if Config.WalkOnWater and waterPlatform then
@@ -751,6 +911,18 @@ RunService.RenderStepped:Connect(function()
             if root then
                 waterPlatform.Position = Vector3.new(root.Position.X, 126, root.Position.Z)
             end
+        end
+
+        if Config.Fullbright then
+            Lighting.Brightness = 2
+            Lighting.ClockTime = 14
+            Lighting.GlobalShadows = false
+            Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
+        end
+
+        if Config.RemoveFog then
+            Lighting.FogStart = 100000
+            Lighting.FogEnd = 100000
         end
 
         if Config.InfiniteOxygen then
@@ -1543,58 +1715,23 @@ Hub.CreateToggle(farmTab, "Auto Shake", Config.AutoShake, function(val)
     Hub.Notify("Auto Shake", val and "Enabled" or "Disabled", 2)
 end)
 
-Hub.CreateSlider(farmTab, "Shake Delay", 210, 320, Config.ShakeDelayMs, " ms", function(val)
-    Config.ShakeDelayMs = val
-end)
-
 Hub.CreateToggle(farmTab, "Instant Reel", Config.AutoReel, function(val)
     Config.AutoReel = val
-    Hub.Notify("Instant Reel", val and "Enabled" or "Disabled", 2)
 end)
 
--- Section: Sales (2nd Top Category)
-Hub.CreateSection(farmTab, "Sales & Inventory")
+-- Section: Sales
+Hub.CreateSection(farmTab, "Sales")
 
-local invValueBtn = Hub.CreateButton(farmTab, "Inventory Value: Click to Check", function()
-    task.spawn(function()
-        local val = getInventorySellValue()
-        local lbl = invValueBtn and invValueBtn:FindFirstChildOfClass("TextLabel")
-        if lbl then
-            lbl.Text = "Inventory Value: " .. formatPrice(val)
-        end
-    end)
-end, btnStyle)
-
-task.spawn(function()
-    while true do
-        task.wait(5)
-        pcall(function()
-            if invValueBtn and invValueBtn.Parent then
-                local val = getInventorySellValue()
-                local lbl = invValueBtn:FindFirstChildOfClass("TextLabel")
-                if lbl then
-                    lbl.Text = "Inventory Value: " .. formatPrice(val)
-                end
-            end
-        end)
-    end
-end)
-
-Hub.CreateButton(farmTab, "Sell All Fish (Remote)", function()
+Hub.CreateButton(farmTab, "Sell All Fish", function()
     task.spawn(function()
         local ok = executeAutoSell()
-        Hub.Notify("Sales", ok and "Sold all unfavourited fish!" or "No sellable fish or remote rejected.", 2)
-        local val = getInventorySellValue()
-        local lbl = invValueBtn and invValueBtn:FindFirstChildOfClass("TextLabel")
-        if lbl then
-            lbl.Text = "Inventory Value: " .. formatPrice(val)
-        end
+        Hub.Notify("Sales", ok and "Sold all unfavourited fish." or "No sellable fish.", 2)
+        updateBackpackValueLabel()
     end)
 end, btnStyle)
 
-Hub.CreateToggle(farmTab, "Auto Sell (Remote)", Config.AutoSell, function(val)
+Hub.CreateToggle(farmTab, "Auto Sell", Config.AutoSell, function(val)
     Config.AutoSell = val
-    Hub.Notify("Auto Sell", val and "Enabled (Remote)" or "Disabled", 2)
 end)
 
 Hub.CreateSlider(farmTab, "Auto Sell Interval", 15, 300, Config.AutoSellInterval, "s", function(val)
@@ -1783,7 +1920,7 @@ local shopTab = Hub.CreateTab("Shop", {
 })
 
 -- Section: Fishing Rods
-Hub.CreateSection(shopTab, "Fishing Rods (Remote)")
+Hub.CreateSection(shopTab, "Fishing Rods")
 local selectedRod = RodRegistry[1]
 local rodOptions = {}
 for _, item in ipairs(RodRegistry) do
@@ -1798,14 +1935,14 @@ Hub.CreateDropdown(shopTab, "Select Rod", rodOptions, rodOptions[1], function(va
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Rod (Remote)", function()
+Hub.CreateButton(shopTab, "Buy Selected Rod", function()
     if selectedRod then
         purchaseRemote(selectedRod.Name, "rod", selectedRod.Pos, 1)
     end
 end, btnStyle)
 
 -- Section: Totems & Relics
-Hub.CreateSection(shopTab, "Totems & Relics (Remote)")
+Hub.CreateSection(shopTab, "Totems & Relics")
 local selectedTotem = TotemRegistry[1]
 local totemOptions = {}
 for _, item in ipairs(TotemRegistry) do
@@ -1820,14 +1957,14 @@ Hub.CreateDropdown(shopTab, "Select Totem / Relic", totemOptions, totemOptions[1
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Totem / Relic (Remote)", function()
+Hub.CreateButton(shopTab, "Buy Selected Totem", function()
     if selectedTotem then
         purchaseRemote(selectedTotem.Name, "item", selectedTotem.Pos, 1)
     end
 end, btnStyle)
 
 -- Section: Diving & Gear
-Hub.CreateSection(shopTab, "Diving & Gear (Remote)")
+Hub.CreateSection(shopTab, "Diving & Gear")
 local selectedGear = GearRegistry[1]
 local gearOptions = {}
 for _, item in ipairs(GearRegistry) do
@@ -1842,14 +1979,14 @@ Hub.CreateDropdown(shopTab, "Select Gear", gearOptions, gearOptions[1], function
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Gear (Remote)", function()
+Hub.CreateButton(shopTab, "Buy Selected Gear", function()
     if selectedGear then
         purchaseRemote(selectedGear.Name, "item", selectedGear.Pos, 1)
     end
 end, btnStyle)
 
 -- Section: Utility & Tools
-Hub.CreateSection(shopTab, "Utility & Tools (Remote)")
+Hub.CreateSection(shopTab, "Utility & Tools")
 local selectedUtility = UtilityRegistry[1]
 local utilityOptions = {}
 for _, item in ipairs(UtilityRegistry) do
@@ -1864,14 +2001,14 @@ Hub.CreateDropdown(shopTab, "Select Utility", utilityOptions, utilityOptions[1],
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Utility (Remote)", function()
+Hub.CreateButton(shopTab, "Buy Selected Utility", function()
     if selectedUtility then
         purchaseRemote(selectedUtility.Name, "item", selectedUtility.Pos, 1)
     end
 end, btnStyle)
 
 -- Section: Bait & Crates
-Hub.CreateSection(shopTab, "Bait & Crates (Remote)")
+Hub.CreateSection(shopTab, "Bait & Crates")
 local selectedBait = BaitRegistry[1]
 local baitOptions = {}
 for _, item in ipairs(BaitRegistry) do
@@ -1886,14 +2023,14 @@ Hub.CreateDropdown(shopTab, "Select Bait", baitOptions, baitOptions[1], function
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Bait (Remote)", function()
+Hub.CreateButton(shopTab, "Buy Selected Bait", function()
     if selectedBait then
         purchaseRemote(selectedBait.Name, "bait", selectedBait.Pos, 1)
     end
 end, btnStyle)
 
 -- Section: Boats
-Hub.CreateSection(shopTab, "Boats (Remote)")
+Hub.CreateSection(shopTab, "Boats")
 local selectedBoat = BoatRegistry[1]
 local boatOptions = {}
 for _, item in ipairs(BoatRegistry) do
@@ -1908,41 +2045,10 @@ Hub.CreateDropdown(shopTab, "Select Boat", boatOptions, boatOptions[1], function
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Boat (Remote)", function()
+Hub.CreateButton(shopTab, "Buy Selected Boat", function()
     if selectedBoat then
         purchaseBoat(selectedBoat.Name)
     end
-end, btnStyle)
-
-local utilTab = Hub.CreateTab("Utility", {
-    Icon = "⚡",
-    Size = 18,
-    Color = Color3.fromRGB(85, 180, 145),
-    ActiveColor = Color3.fromRGB(115, 210, 175)
-})
-
-Hub.CreateSection(utilTab, "Player")
-
-Hub.CreateToggle(utilTab, "Walk on Water", Config.WalkOnWater, function(val)
-    Config.WalkOnWater = val
-    toggleWaterWalk(val)
-    Hub.Notify("Utility", val and "Walk on Water enabled" or "Walk on Water disabled", 2)
-end)
-
-Hub.CreateToggle(utilTab, "Infinite Oxygen", Config.InfiniteOxygen, function(val)
-    Config.InfiniteOxygen = val
-    Hub.Notify("Utility", val and "Infinite Oxygen enabled" or "Infinite Oxygen disabled", 2)
-end)
-
-Hub.CreateButton(utilTab, "Fullbright", function()
-    pcall(function()
-        Lighting.Brightness = 2
-        Lighting.ClockTime = 14
-        Lighting.FogEnd = 100000
-        Lighting.GlobalShadows = false
-        Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
-    end)
-    Hub.Notify("Visuals", "Fullbright activated.", 2)
 end, btnStyle)
 
 local tpTab = Hub.CreateTab("Teleports", {
@@ -1953,7 +2059,7 @@ local tpTab = Hub.CreateTab("Teleports", {
 })
 
 -- Section: Islands & Areas
-Hub.CreateSection(tpTab, "Islands & Areas")
+Hub.CreateSection(tpTab, "Areas")
 local selectedIsland = IslandRegistry[1]
 local islandOptions = {}
 for _, item in ipairs(IslandRegistry) do
@@ -1974,7 +2080,7 @@ Hub.CreateButton(tpTab, "Teleport to Area", function()
 end, btnStyle)
 
 -- Section: All NPCs
-Hub.CreateSection(tpTab, "All NPCs")
+Hub.CreateSection(tpTab, "NPCs")
 local selectedNpc = NpcRegistry[1]
 local npcOptions = {}
 for _, item in ipairs(NpcRegistry) do
@@ -1995,13 +2101,13 @@ Hub.CreateButton(tpTab, "Teleport to NPC", function()
 end, btnStyle)
 
 -- Section: Points of Interest
-Hub.CreateSection(tpTab, "Points of Interest")
+Hub.CreateSection(tpTab, "Locations")
 local selectedPoi = PoiRegistry[1]
 local poiOptions = {}
 for _, item in ipairs(PoiRegistry) do
     table.insert(poiOptions, item.Name)
 end
-Hub.CreateDropdown(tpTab, "Select Point of Interest", poiOptions, poiOptions[1], function(val)
+Hub.CreateDropdown(tpTab, "Select Location", poiOptions, poiOptions[1], function(val)
     for _, item in ipairs(PoiRegistry) do
         if item.Name == val then
             selectedPoi = item
@@ -2009,10 +2115,46 @@ Hub.CreateDropdown(tpTab, "Select Point of Interest", poiOptions, poiOptions[1],
         end
     end
 end)
-Hub.CreateButton(tpTab, "Teleport to POI", function()
+Hub.CreateButton(tpTab, "Teleport to Location", function()
     if selectedPoi then
         safeTeleport(selectedPoi.Pos, selectedPoi.LookAt)
     end
 end, btnStyle)
 
-Hub.Notify("Unknown Hub", "Fisch Suite Loaded", 3)
+-- Misc Tab (Pre-latest, right before Settings)
+local miscTab = Hub.CreateTab("Misc", {
+    Icon = "⚙️",
+    Size = 18,
+    Color = Color3.fromRGB(85, 180, 145),
+    ActiveColor = Color3.fromRGB(115, 210, 175)
+})
+
+Hub.CreateSection(miscTab, "Player")
+
+Hub.CreateToggle(miscTab, "Freeze Character", Config.FreezeCharacter, function(val)
+    Config.FreezeCharacter = val
+    setFreezeCharacter(val)
+end)
+
+Hub.CreateToggle(miscTab, "Walk on Water", Config.WalkOnWater, function(val)
+    Config.WalkOnWater = val
+    toggleWaterWalk(val)
+end)
+
+Hub.CreateToggle(miscTab, "Infinite Oxygen", Config.InfiniteOxygen, function(val)
+    Config.InfiniteOxygen = val
+end)
+
+Hub.CreateSection(miscTab, "Visuals")
+
+Hub.CreateToggle(miscTab, "Fullbright", Config.Fullbright, function(val)
+    Config.Fullbright = val
+    setFullbright(val)
+end)
+
+Hub.CreateToggle(miscTab, "Remove Fog", Config.RemoveFog, function(val)
+    Config.RemoveFog = val
+    setRemoveFog(val)
+end)
+
+Hub.Notify("Unknown Hub", "Fisch Loaded", 3)
