@@ -618,11 +618,11 @@ local function executeCast()
     end)
 end
 
--- 2. Constant Auto Shake Engine (Fastest safe ~200ms cadence)
+-- 2. Constant Auto Shake Engine (30ms poll so LureShakeController's native duration gate fires on the exact frame it's ready)
 local function processShakeMinigame()
     if not Config.AutoShake then return end
     if not isShakingActive() then return end
-    if tick() - lastShakeTick < 0.20 then return end
+    if tick() - lastShakeTick < 0.03 then return end
 
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     local shakeUI = playerGui and playerGui:FindFirstChild("shakeui")
