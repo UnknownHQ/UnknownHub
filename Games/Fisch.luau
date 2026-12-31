@@ -804,14 +804,48 @@ local function executeAutoSell()
     local sold = false
     pcall(function()
         local events = ReplicatedStorage:FindFirstChild("events")
-        if events then
-            local sellAll = events:FindFirstChild("selleverything") or events:FindFirstChild("SellAll") or events:FindFirstChild("sell_all")
-            if sellAll and sellAll:IsA("RemoteFunction") then
-                local res = sellAll:InvokeServer()
-                sold = (res ~= false)
-            elseif sellAll and sellAll:IsA("RemoteEvent") then
-                sellAll:FireServer()
-                sold = true
+        if not events then return end
+
+        local function tryInvoke(remote)
+            if not remote then return false end
+            if remote:IsA("RemoteFunction") then
+                local ok, res = pcall(function() return remote:InvokeServer() end)
+                return ok and res ~= false and res ~= nil
+            elseif remote:IsA("RemoteEvent") then
+                remote:FireServer()
+                return true
+            end
+            return false
+        end
+
+        -- 1. Try Sell Anywhere gamepass remote
+        if tryInvoke(events:FindFirstChild("selleverything")) then
+            sold = true
+            return
+        end
+
+        -- 2. Try standard Merchant SellAll remote directly
+        local sellAll = events:FindFirstChild("SellAll") or events:FindFirstChild("sell_all")
+        if tryInvoke(sellAll) then
+            sold = true
+            return
+        end
+
+        -- 3. Fallback: brief blink to Marc Merchant if server enforces proximity
+        local hrp = getHRP()
+        local merchant = workspace:FindFirstChild("world")
+            and workspace.world:FindFirstChild("npcs")
+            and workspace.world.npcs:FindFirstChild("Merchants")
+            and workspace.world.npcs.Merchants:FindFirstChild("Marc Merchant")
+        local targetCF = (merchant and merchant:GetPivot() * CFrame.new(0, 0, 3)) or CFrame.new(466, 151, 224)
+        if hrp and sellAll then
+            local prevCF = hrp.CFrame
+            hrp.CFrame = targetCF
+            task.wait(0.15)
+            sold = tryInvoke(sellAll)
+            task.wait(0.05)
+            if hrp and hrp.Parent then
+                hrp.CFrame = prevCF
             end
         end
     end)
