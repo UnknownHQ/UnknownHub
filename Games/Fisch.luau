@@ -1455,20 +1455,20 @@ end
 --------------------------------------------------------------------------------
 local TargetFishRegistry = {
     { Name = "Colossal Squid", Zone = "The Depths", Pos = Vector3.new(990, -710, 1215), LookAt = Vector3.new(990, -710, 1280), Bait = "Squid", Rod = "Magma Rod" },
-    { Name = "Megalodon", Zone = "Ancient Isle Shore", Pos = Vector3.new(5950, 335, 360), LookAt = Vector3.new(6020, 335, 360), Bait = "Fish Head", Rod = "Destiny Rod" },
+    { Name = "Megalodon", Zone = "Ancient Isle Shore", Pos = Vector3.new(6066, 195, 320), LookAt = Vector3.new(6120, 195, 320), Bait = "Fish Head", Rod = "Destiny Rod" },
     { Name = "Whispering Eel", Zone = "Vertigo Abyss", Pos = Vector3.new(-110, -512, 1060), LookAt = Vector3.new(-110, -512, 1140), Bait = "Truffle Worm", Rod = "Nocturnal Rod" },
     { Name = "Phantom Ray", Zone = "The Depths Cave", Pos = Vector3.new(990, -710, 1215), LookAt = Vector3.new(990, -710, 1280), Bait = "Super Flakes", Rod = "Mythical Rod" },
-    { Name = "Magma Fish", Zone = "Roslit Volcano", Pos = Vector3.new(-1910, 166, 310), LookAt = Vector3.new(-1950, 166, 350), Bait = "Instant Catch", Rod = "Magma Rod" },
-    { Name = "Obsidian Salmon", Zone = "Roslit Volcano", Pos = Vector3.new(-1910, 166, 310), LookAt = Vector3.new(-1950, 166, 350), Bait = "Maggot", Rod = "Magma Rod" },
+    { Name = "Magma Fish", Zone = "Roslit Volcano", Pos = Vector3.new(-1968, 170, 263), LookAt = Vector3.new(-1968, 170, 290), Bait = "Instant Catch", Rod = "Magma Rod" },
+    { Name = "Obsidian Salmon", Zone = "Roslit Volcano", Pos = Vector3.new(-1968, 170, 263), LookAt = Vector3.new(-1968, 170, 290), Bait = "Maggot", Rod = "Magma Rod" },
     { Name = "Sunken Golden Fish", Zone = "Sunstone Docks", Pos = Vector3.new(-946, 133, -1117), LookAt = Vector3.new(-980, 133, -1180), Bait = "Rapid Catch", Rod = "Midas Rod" },
     { Name = "Voidfin Mahi", Zone = "Vertigo Entrance", Pos = Vector3.new(-110, -512, 1060), LookAt = Vector3.new(-110, -512, 1140), Bait = "Weird Algae", Rod = "Nocturnal Rod" },
-    { Name = "Abyssal Shark", Zone = "Forsaken Shores Dock", Pos = Vector3.new(-2840, 137, 1580), LookAt = Vector3.new(-2840, 137, 1650), Bait = "Fish Head", Rod = "Carbon Rod" },
+    { Name = "Abyssal Shark", Zone = "Forsaken Shores Dock", Pos = Vector3.new(-2840, 261, 1580), LookAt = Vector3.new(-2840, 261, 1650), Bait = "Fish Head", Rod = "Carbon Rod" },
     { Name = "Golden Seahorse", Zone = "Moosewood Docks", Pos = Vector3.new(382, 134, 240), LookAt = Vector3.new(382, 134, 320), Bait = "Seaweed", Rod = "Steady Rod" },
     { Name = "Glacier Salmon", Zone = "Snowcap Lake", Pos = Vector3.new(2620, 142, 2400), LookAt = Vector3.new(2620, 142, 2460), Bait = "Shrimp", Rod = "Fast Rod" },
-    { Name = "Alligator", Zone = "Mushgrove Swamp Pier", Pos = Vector3.new(2450, 134, -700), LookAt = Vector3.new(2450, 134, -760), Bait = "Fish Head", Rod = "Kings Rod" },
+    { Name = "Alligator", Zone = "Mushgrove Swamp Pier", Pos = Vector3.new(2661, 134, -749), LookAt = Vector3.new(2661, 134, -810), Bait = "Fish Head", Rod = "Kings Rod" },
     { Name = "Barracuda", Zone = "Grand Reef Shore", Pos = Vector3.new(-3618, 142, 502), LookAt = Vector3.new(-3680, 142, 502), Bait = "Shrimp", Rod = "Rapid Rod" },
     { Name = "Anglerfish", Zone = "The Depths Floor", Pos = Vector3.new(990, -710, 1215), LookAt = Vector3.new(990, -710, 1280), Bait = "Glowworm", Rod = "Nocturnal Rod" },
-    { Name = "Ancient Serpent", Zone = "Atlantis Temple", Pos = Vector3.new(-4281, -830, 1052), LookAt = Vector3.new(-4281, -830, 1120), Bait = "Truffle Worm", Rod = "Destiny Rod" },
+    { Name = "Ancient Serpent", Zone = "Atlantis Temple", Pos = Vector3.new(-4278, -599, 1776), LookAt = Vector3.new(-4278, -599, 1840), Bait = "Truffle Worm", Rod = "Destiny Rod" },
     { Name = "Whale Shark", Zone = "Ocean Open Sea", Pos = Vector3.new(1000, 135, -1250), LookAt = Vector3.new(1000, 135, -1320), Bait = "Fish Head", Rod = "Trident Rod" }
 }
 
@@ -1476,26 +1476,26 @@ local TargetItemRegistry = {
     { Name = "Bait Crate", Pos = Vector3.new(382, 134, 240), LookAt = Vector3.new(382, 134, 320), Spot = "Moosewood Docks Pier", RecommendedBait = "Magnet" },
     { Name = "Quality Bait Crate", Pos = Vector3.new(2620, 142, 2400), LookAt = Vector3.new(2620, 142, 2460), Spot = "Snowcap Lake Shore", RecommendedBait = "Magnet" },
     { Name = "Carbon Crate", Pos = Vector3.new(-1480, 133, 715), LookAt = Vector3.new(-1540, 133, 715), Spot = "Roslit Bay Pier", RecommendedBait = "Magnet" },
-    { Name = "Volcanic Geode", Pos = Vector3.new(-1910, 166, 310), LookAt = Vector3.new(-1950, 166, 350), Spot = "Roslit Volcano Ledge", RecommendedBait = "Magnet" },
+    { Name = "Volcanic Geode", Pos = Vector3.new(-1968, 170, 263), LookAt = Vector3.new(-1968, 170, 290), Spot = "Roslit Volcano Ledge", RecommendedBait = "Magnet" },
     { Name = "Encrusted Geode", Pos = Vector3.new(990, -710, 1215), LookAt = Vector3.new(990, -710, 1280), Spot = "The Depths Trench", RecommendedBait = "Magnet" },
-    { Name = "Strange Relic", Pos = Vector3.new(5950, 335, 360), LookAt = Vector3.new(6020, 335, 360), Spot = "Ancient Isle Shore", RecommendedBait = "Super Flakes" },
+    { Name = "Strange Relic", Pos = Vector3.new(6066, 195, 320), LookAt = Vector3.new(6120, 195, 320), Spot = "Ancient Isle Shore", RecommendedBait = "Super Flakes" },
     { Name = "Sunken Treasure Chest", Pos = Vector3.new(-946, 133, -1117), LookAt = Vector3.new(-980, 133, -1180), Spot = "Sunstone Docks", RecommendedBait = "Magnet" },
-    { Name = "Prehistoric Fossil", Pos = Vector3.new(2450, 134, -700), LookAt = Vector3.new(2450, 134, -760), Spot = "Mushgrove Swamp Pier", RecommendedBait = "Magnet" }
+    { Name = "Prehistoric Fossil", Pos = Vector3.new(2661, 134, -749), LookAt = Vector3.new(2661, 134, -810), Spot = "Mushgrove Swamp Pier", RecommendedBait = "Magnet" }
 }
 
 local BestSpotsRegistry = {
     { Name = "Moosewood Docks Pier", Pos = Vector3.new(382, 134, 240), LookAt = Vector3.new(382, 134, 320), Description = "Fastest Starter Bite Rate & 100% Safe" },
     { Name = "Sunstone Docks Pier", Pos = Vector3.new(-946, 133, -1117), LookAt = Vector3.new(-980, 133, -1180), Description = "Daylight Golden Variants & Sunken Chests" },
-    { Name = "Roslit Volcano Ledge", Pos = Vector3.new(-1910, 166, 310), LookAt = Vector3.new(-1950, 166, 350), Description = "Top C$ Magma Fish (Safe Upper Ledge)" },
+    { Name = "Roslit Volcano Ledge", Pos = Vector3.new(-1968, 170, 263), LookAt = Vector3.new(-1968, 170, 290), Description = "Top C$ Magma Fish (Safe Upper Ledge)" },
     { Name = "The Depths Trench", Pos = Vector3.new(990, -710, 1215), LookAt = Vector3.new(990, -710, 1280), Description = "Colossal Squid & Abyssal Legendaries" },
     { Name = "Vertigo Abyss Ledge", Pos = Vector3.new(-110, -512, 1060), LookAt = Vector3.new(-110, -512, 1140), Description = "Max Catch XP & Relics" },
-    { Name = "Ancient Isle Shore", Pos = Vector3.new(5950, 335, 360), LookAt = Vector3.new(6020, 335, 360), Description = "Megalodon Apex Hotspot" },
+    { Name = "Ancient Isle Shore", Pos = Vector3.new(6066, 195, 320), LookAt = Vector3.new(6120, 195, 320), Description = "Megalodon Apex Hotspot" },
     { Name = "Snowcap Lake Shore", Pos = Vector3.new(2620, 142, 2400), LookAt = Vector3.new(2620, 142, 2460), Description = "Glacial Catches & High Crates" },
     { Name = "Brine Pool Cave", Pos = Vector3.new(-1790, -143, -3400), LookAt = Vector3.new(-1790, -143, -3460), Description = "Alchemical Catches" },
     { Name = "Grand Reef Coral Ledge", Pos = Vector3.new(-3618, 142, 502), LookAt = Vector3.new(-3680, 142, 502), Description = "Tropical Exotics & Whale Shark" },
-    { Name = "Mushgrove Swamp Pier", Pos = Vector3.new(2450, 134, -700), LookAt = Vector3.new(2450, 134, -760), Description = "Ancient Swamp Biome" },
-    { Name = "Forsaken Shores Pirate Dock", Pos = Vector3.new(-2840, 137, 1580), LookAt = Vector3.new(-2840, 137, 1650), Description = "Abyssal Shark Hotspot" },
-    { Name = "Atlantis Temple Basin", Pos = Vector3.new(-4281, -830, 1052), LookAt = Vector3.new(-4281, -830, 1120), Description = "Ancient Serpent & Mythic Catches" }
+    { Name = "Mushgrove Swamp Pier", Pos = Vector3.new(2661, 134, -749), LookAt = Vector3.new(2661, 134, -810), Description = "Ancient Swamp Biome" },
+    { Name = "Forsaken Shores Pirate Dock", Pos = Vector3.new(-2840, 261, 1580), LookAt = Vector3.new(-2840, 261, 1650), Description = "Abyssal Shark Hotspot" },
+    { Name = "Atlantis Temple Basin", Pos = Vector3.new(-4278, -599, 1776), LookAt = Vector3.new(-4278, -599, 1840), Description = "Ancient Serpent & Mythic Catches" }
 }
 
 local currentTargetFish = TargetFishRegistry[1]
@@ -1543,7 +1543,7 @@ local IslandRegistry = {
     { Name = "Snowcap Island", SpawnFolder = "Snowcap", Pos = Vector3.new(2620, 146, 2400), LookAt = Vector3.new(2620, 146, 2460) },
     { Name = "Mushgrove Swamp", Pos = Vector3.new(2661, 134, -749), LookAt = Vector3.new(2519, 159, -892) },
     { Name = "Ancient Isle", SpawnFolder = "AncientIsle", Pos = Vector3.new(6066, 199, 320), LookAt = Vector3.new(5950, 199, 400) },
-    { Name = "Forsaken Shores", SpawnFolder = "Forsaken Shores", Pos = Vector3.new(-2840, 137, 1580), LookAt = Vector3.new(-2840, 137, 1650) },
+    { Name = "Forsaken Shores", SpawnFolder = "Forsaken Shores", Pos = Vector3.new(-2840, 261, 1580), LookAt = Vector3.new(-2840, 261, 1650) },
     { Name = "Brine Pool", Pos = Vector3.new(-1788, -142, -3385), LookAt = Vector3.new(-1790, -142, -3460) },
     { Name = "Desolate Deep", SpawnFolder = "DesolateDeep", Pos = Vector3.new(-1667, -217, -2839), LookAt = Vector3.new(-1642, -217, -2890) },
     { Name = "The Depths", SpawnFolder = "The Depths", Pos = Vector3.new(962, -710, 1291), LookAt = Vector3.new(990, -710, 1280) },
@@ -1554,7 +1554,7 @@ local IslandRegistry = {
     { Name = "Glacial Grotto", SpawnFolder = "GlacialGrotto", Pos = Vector3.new(19903, 1157, 5510), LookAt = Vector3.new(19983, 1157, 5580) },
     { Name = "Boreal Pines (Ground Level)", Pos = Vector3.new(21606, 250, 3996), LookAt = Vector3.new(21606, 250, 4050) },
     { Name = "Volcanic Vents (Safe Ledge)", SpawnFolder = "Volcanic Vents", Pos = Vector3.new(-3377, -2263, 3822), LookAt = Vector3.new(-3377, -2263, 3880) },
-    { Name = "The Arch", Pos = Vector3.new(1082, 135, -1294), LookAt = Vector3.new(1082, 135, -1350) },
+    { Name = "The Arch", Pos = Vector3.new(1000, 135, -1250), LookAt = Vector3.new(1000, 135, -1320) },
     { Name = "Statue of Sovereign (Pedestal)", Pos = Vector3.new(-33, 236, -1135), LookAt = Vector3.new(-33, 236, -1200) },
     { Name = "Scoria Reach (True Island)", SpawnFolder = "Scoria Reach", Pos = Vector3.new(-5219, 165, -1520), LookAt = Vector3.new(-5219, 165, -1580) },
     { Name = "Keepers Altar", SpawnFolder = "Keepers Altar", Pos = Vector3.new(1298, -807, -308), LookAt = Vector3.new(1300, -807, -350) },
@@ -1614,8 +1614,8 @@ local PoiRegistry = {
     { Name = "Merlin's Cliff (Sunstone)", Pos = Vector3.new(-950, 222, -991) },
     { Name = "Moosewood Docks", Pos = Vector3.new(358, 132, 199) },
     { Name = "Moosewood Lighthouse", Pos = Vector3.new(480, 175, 300) },
-    { Name = "Rod Crafting Table", Pos = Vector3.new(1350, 135, -1250) },
-    { Name = "Roslit Volcano Crater", Pos = Vector3.new(-1910, 168, 310) },
+    { Name = "Rod Crafting Table", Pos = Vector3.new(-3138, -731, 1852) },
+    { Name = "Roslit Volcano Crater", Pos = Vector3.new(-1968, 170, 263) },
     { Name = "Snowcap Peak", Pos = Vector3.new(2650, 182, 2550) },
     { Name = "Sunstone Docks", Pos = Vector3.new(-946, 131, -1117) },
     { Name = "Sunstone Lighthouse", Pos = Vector3.new(-900, 310, -1200) },
