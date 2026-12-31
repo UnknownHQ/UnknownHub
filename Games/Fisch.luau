@@ -725,6 +725,35 @@ end)
 -- 6. REMOTE AUTO SELL & INVENTORY VALUE ENGINE
 --------------------------------------------------------------------------------
 local function getInventorySellValue()
+    local total = 0
+    local computed = false
+    pcall(function()
+        local DataController = require(ReplicatedStorage.client.legacyControllers.DataController)
+        local fishing = require(ReplicatedStorage.shared.modules.fishing)
+        local fishLib = require(ReplicatedStorage.shared.modules.library.fish)
+        local invRep = DataController and DataController.InventoryReplicator
+        local inv = invRep and invRep:TryIndex({"Inventory"})
+        if type(inv) == "table" and fishing and fishLib then
+            for _, item in pairs(inv) do
+                if type(item) == "table" and item.name and fishLib[item.name] then
+                    local fav = item.sub and (item.sub.Favourite or item.sub.Favourited or item.sub.favourite)
+                    if not fav then
+                        local ok, unitVal = pcall(function()
+                            return fishing:SellFish(LocalPlayer, item, true)
+                        end)
+                        if ok and type(unitVal) == "number" and unitVal > 0 then
+                            local stack = (item.sub and tonumber(item.sub.Stack)) or 1
+                            total = total + (unitVal * stack)
+                        end
+                    end
+                end
+            end
+            computed = true
+        end
+    end)
+    if computed then
+        return math.floor(total)
+    end
     local val = 0
     pcall(function()
         local events = ReplicatedStorage:FindFirstChild("events")
