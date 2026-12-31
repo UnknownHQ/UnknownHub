@@ -74,7 +74,9 @@ end
 local Library = getValidatedLibrary()
 local Hub = Library({
     title = "Unknown Hub",
-    game = "Fisch ⚡"
+    game = "Fisch",
+    theme = Color3.fromRGB(95, 165, 215),
+    secondaryTheme = Color3.fromRGB(70, 130, 180)
 })
 
 --------------------------------------------------------------------------------
@@ -90,8 +92,10 @@ local Config = {
     AutoCast = false,
     CastPower = 100,
     AutoShake = false,
+    ShakeDelayMs = 230,
     AutoReel = false,
     AutoEquipRod = true,
+    DisableCastAnim = true,
 
     -- Target Auto Farm
     AutoFarmFish = false,
@@ -468,15 +472,31 @@ local function findWaterFishingSpot(originPos)
 end
 
 local isCasting = false
--- 1. Precision Auto Cast (Async Safe, Water-Probed LookAt, Zero Heartbeat Lag)
+local function stopCastAnimation()
+    if not Config.DisableCastAnim then return end
+    pcall(function()
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local animator = hum and hum:FindFirstChildOfClass("Animator")
+        if not animator then return end
+        for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+            local n = string.lower(track.Name or (track.Animation and track.Animation.Name) or "")
+            if string.find(n, "fling") or string.find(n, "cast") then
+                track:Stop(0)
+            end
+        end
+    end)
+end
+
+-- 1. Precision Auto Cast (Async Safe, Water-Probed LookAt, Fast Turnaround)
 local function executeCast()
     if isCasting then return end
     if not (Config.AutoCast or Config.AutoFarmFish or Config.AutoFarmItem or Config.AutoFarmSpot) then return end
     local ar = getActiveReel()
     if ar and ar.active then return end
     if isShakingActive() then return end
-    if tick() - lastCastTick < 1.5 then return end
-    if tick() - lastCatchTick < 0.2 then return end
+    if tick() - lastCastTick < 0.9 then return end
+    if tick() - lastCatchTick < 0.1 then return end
 
     local rod = ensureRodEquipped()
     if not rod then return end
@@ -500,7 +520,7 @@ local function executeCast()
             local state = values and values:FindFirstChild("state")
             -- If rod is still in Equipping state (1), wait briefly for Equipped state
             local waitStart = tick()
-            while state and state.Value == 1 and tick() - waitStart < 0.8 do
+            while state and state.Value == 1 and tick() - waitStart < 0.6 do
                 task.wait(0.05)
             end
 
@@ -519,7 +539,7 @@ local function executeCast()
                         root.AssemblyLinearVelocity = Vector3.zero
                         char:PivotTo(CFrame.lookAt(standPos, Vector3.new(wPos.X, standPos.Y, wPos.Z)))
                         waterLook = wPos
-                        task.wait(0.1)
+                        task.wait(0.08)
                     end
                 end
                 waterLook = waterLook or target.LookAt
@@ -535,12 +555,12 @@ local function executeCast()
                 local ok, res = pcall(function()
                     return castRf:InvokeServer(castPower, true)
                 end)
+                stopCastAnimation()
                 if ok and res ~= false then
                     lastCastTick = tick()
-                    -- Allow bobber/shakeui to replicate before next cast check
-                    task.wait(0.35)
+                    task.wait(0.15)
                 else
-                    lastCastTick = tick() - 1.8
+                    lastCastTick = tick() - 0.5
                 end
             end
         end)
@@ -548,11 +568,12 @@ local function executeCast()
     end)
 end
 
--- 2. Constant Auto Shake Engine (260ms cadence: fastest safe rate matching server 0.25s floor)
+-- 2. Constant Auto Shake Engine (Configurable cadence; ~230ms default near 0.25s server floor)
 local function processShakeMinigame()
     if not Config.AutoShake then return end
     if not isShakingActive() then return end
-    if tick() - lastShakeTick < 0.26 then return end
+    local delaySec = math.clamp((Config.ShakeDelayMs or 230) / 1000, 0.20, 0.45)
+    if tick() - lastShakeTick < delaySec then return end
 
     local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
     local shakeUI = playerGui and playerGui:FindFirstChild("shakeui")
@@ -612,6 +633,8 @@ RunService.Heartbeat:Connect(function()
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not char or not hum or hum.Health <= 0 then return end
 
+        stopCastAnimation()
+
         local activeReel = getActiveReel()
         local isShaking = isShakingActive()
 
@@ -638,7 +661,7 @@ end)
 -- Dedicated Crash-Proof Auto-Cast Worker
 task.spawn(function()
     while true do
-        task.wait(0.25)
+        task.wait(0.15)
         if Config.AutoCast or Config.AutoFarmFish or Config.AutoFarmItem or Config.AutoFarmSpot then
             pcall(function()
                 if not getActiveReel() and not isShakingActive() then
@@ -650,20 +673,39 @@ task.spawn(function()
 end)
 
 --------------------------------------------------------------------------------
--- 6. AUTO SELL ALL FISH ENGINE
+-- 6. REMOTE AUTO SELL & INVENTORY VALUE ENGINE
 --------------------------------------------------------------------------------
-local function executeAutoSell()
+local function getInventorySellValue()
+    local val = 0
     pcall(function()
         local events = ReplicatedStorage:FindFirstChild("events")
-        if events then
-            local sellAll = events:FindFirstChild("SellAll") or events:FindFirstChild("selleverything") or events:FindFirstChild("sell_all")
-            if sellAll and sellAll:IsA("RemoteFunction") then
-                sellAll:InvokeServer()
-            elseif sellAll and sellAll:IsA("RemoteEvent") then
-                sellAll:FireServer()
+        local preview = events and events:FindFirstChild("PreviewSellAll")
+        if preview and preview:IsA("RemoteFunction") then
+            local res = preview:InvokeServer(false)
+            if type(res) == "number" then
+                val = res
             end
         end
     end)
+    return val
+end
+
+local function executeAutoSell()
+    local sold = false
+    pcall(function()
+        local events = ReplicatedStorage:FindFirstChild("events")
+        if events then
+            local sellAll = events:FindFirstChild("selleverything") or events:FindFirstChild("SellAll") or events:FindFirstChild("sell_all")
+            if sellAll and sellAll:IsA("RemoteFunction") then
+                local res = sellAll:InvokeServer()
+                sold = (res ~= false)
+            elseif sellAll and sellAll:IsA("RemoteEvent") then
+                sellAll:FireServer()
+                sold = true
+            end
+        end
+    end)
+    return sold
 end
 
 task.spawn(function()
@@ -1117,6 +1159,39 @@ local function purchaseItemAtLocation(targetPos, modelName, itemType)
     end
 end
 
+local function purchaseRemote(modelName, itemType, fallbackPos, qty)
+    local events = ReplicatedStorage:FindFirstChild("events")
+    if modelName == "Aurora Totem" then
+        local ok, res, msg = pcall(function()
+            local net = require(ReplicatedStorage.packages.Net)
+            return net:RemoteFunction("AuroraTotem/Purchase"):InvokeServer()
+        end)
+        if ok and res then
+            Hub.Notify("Shop", "Purchased Aurora Totem!", 3)
+            return true
+        end
+        Hub.Notify("Shop", tostring(msg or "Failed to purchase Aurora Totem."), 3)
+        return false
+    end
+
+    local purchaseEv = events and events:FindFirstChild("purchase")
+    if purchaseEv then
+        local ok = pcall(function()
+            purchaseEv:FireServer(modelName, itemType or "item", nil, qty or 1)
+        end)
+        if ok then
+            Hub.Notify("Shop", "Sent remote purchase for " .. modelName .. ".", 2)
+            return true
+        end
+    end
+
+    if fallbackPos then
+        return purchaseItemAtLocation(fallbackPos, modelName, itemType)
+    end
+    Hub.Notify("Shop", "Purchase remote unavailable for " .. modelName .. ".", 3)
+    return false
+end
+
 local function purchaseBoat(boatName)
     local net = ReplicatedStorage:FindFirstChild("packages") and ReplicatedStorage.packages:FindFirstChild("Net")
     local rf = net and net:FindFirstChild("RF/Boats/Purchase")
@@ -1218,8 +1293,8 @@ task.spawn(function()
             local target = getActiveFarmTarget()
             if target and target.Pos then
                 local dist = (root.Position - target.Pos).Magnitude
-                if dist > 35 or root.Position.Y < target.Pos.Y - 15 then
-                    safeTeleport(target.Pos, target.LookAt)
+                if dist > 95 or root.Position.Y < target.Pos.Y - 25 then
+                    safeTeleport(target.Pos, target.LookAt, { WaterEdge = true, ZoneName = target.Zone })
                 end
             end
         end)
@@ -1367,6 +1442,20 @@ safeTeleport = function(pos, lookAt, opts)
                 if sp then
                     finalPos = sp.Position
                 end
+            elseif opts and opts.ZoneName then
+                local zonesFolder = Workspace:FindFirstChild("zones") and Workspace.zones:FindFirstChild("player")
+                if zonesFolder then
+                    local cleanZone = string.lower(opts.ZoneName:gsub("%s*%b()", "")):gsub("[%s%p]+", "")
+                    for _, zp in ipairs(zonesFolder:GetChildren()) do
+                        if zp:IsA("BasePart") then
+                            local cz = string.lower(zp.Name):gsub("[%s%p]+", "")
+                            if cz == cleanZone or string.find(cz, cleanZone, 1, true) then
+                                finalPos = zp.Position
+                                break
+                            end
+                        end
+                    end
+                end
             end
 
             -- Resolve live NPC position if NpcName is provided (after streaming!)
@@ -1383,12 +1472,21 @@ safeTeleport = function(pos, lookAt, opts)
                 end
             end
 
-            -- Short downward raycast (+4 to -30) so cave ceilings never catch the raycast
+            -- Snap cleanly to ground (+4 to -30) so cave ceilings never catch the raycast
             local groundHit = Workspace:Raycast(finalPos + Vector3.new(0, 4, 0), Vector3.new(0, -30, 0), rayParams)
             if groundHit then
                 finalPos = groundHit.Position + Vector3.new(0, 3.5, 0)
             else
                 finalPos = finalPos + Vector3.new(0, 3.5, 0)
+            end
+
+            -- For AutoFarm spots, snap to nearest shoreline/dock facing open water
+            if opts and opts.WaterEdge then
+                local standPos, wPos = findWaterFishingSpot(finalPos)
+                if standPos and wPos then
+                    finalPos = standPos
+                    lookAt = wPos
+                end
             end
 
             local targetCFrame
@@ -1414,13 +1512,15 @@ safeTeleport = function(pos, lookAt, opts)
 end
 
 --------------------------------------------------------------------------------
--- 10. USER INTERFACE TABS & CONTROLS
+-- 10. USER INTERFACE TABS & CONTROLS (Sleek Dark Slate Oceanic UI)
 --------------------------------------------------------------------------------
+local btnStyle = { style = "dark" }
+
 local farmTab = Hub.CreateTab("Fishing", {
     Icon = "🎣",
     Size = 18,
-    Color = Color3.fromRGB(0, 190, 255),
-    ActiveColor = Color3.fromRGB(80, 220, 255)
+    Color = Color3.fromRGB(95, 165, 215),
+    ActiveColor = Color3.fromRGB(130, 195, 240)
 })
 
 Hub.CreateSection(farmTab, "Automation")
@@ -1428,6 +1528,10 @@ Hub.CreateSection(farmTab, "Automation")
 Hub.CreateToggle(farmTab, "Auto Cast", Config.AutoCast, function(val)
     Config.AutoCast = val
     Hub.Notify("Auto Cast", val and "Enabled" or "Disabled", 2)
+end)
+
+Hub.CreateToggle(farmTab, "Hide Cast Animation", Config.DisableCastAnim, function(val)
+    Config.DisableCastAnim = val
 end)
 
 Hub.CreateSlider(farmTab, "Cast Power", 10, 100, Config.CastPower, "%", function(val)
@@ -1439,9 +1543,62 @@ Hub.CreateToggle(farmTab, "Auto Shake", Config.AutoShake, function(val)
     Hub.Notify("Auto Shake", val and "Enabled" or "Disabled", 2)
 end)
 
+Hub.CreateSlider(farmTab, "Shake Delay", 210, 320, Config.ShakeDelayMs, " ms", function(val)
+    Config.ShakeDelayMs = val
+end)
+
 Hub.CreateToggle(farmTab, "Instant Reel", Config.AutoReel, function(val)
     Config.AutoReel = val
     Hub.Notify("Instant Reel", val and "Enabled" or "Disabled", 2)
+end)
+
+-- Section: Sales (2nd Top Category)
+Hub.CreateSection(farmTab, "Sales & Inventory")
+
+local invValueBtn = Hub.CreateButton(farmTab, "Inventory Value: Click to Check", function()
+    task.spawn(function()
+        local val = getInventorySellValue()
+        local lbl = invValueBtn and invValueBtn:FindFirstChildOfClass("TextLabel")
+        if lbl then
+            lbl.Text = "Inventory Value: " .. formatPrice(val)
+        end
+    end)
+end, btnStyle)
+
+task.spawn(function()
+    while true do
+        task.wait(5)
+        pcall(function()
+            if invValueBtn and invValueBtn.Parent then
+                local val = getInventorySellValue()
+                local lbl = invValueBtn:FindFirstChildOfClass("TextLabel")
+                if lbl then
+                    lbl.Text = "Inventory Value: " .. formatPrice(val)
+                end
+            end
+        end)
+    end
+end)
+
+Hub.CreateButton(farmTab, "Sell All Fish (Remote)", function()
+    task.spawn(function()
+        local ok = executeAutoSell()
+        Hub.Notify("Sales", ok and "Sold all unfavourited fish!" or "No sellable fish or remote rejected.", 2)
+        local val = getInventorySellValue()
+        local lbl = invValueBtn and invValueBtn:FindFirstChildOfClass("TextLabel")
+        if lbl then
+            lbl.Text = "Inventory Value: " .. formatPrice(val)
+        end
+    end)
+end, btnStyle)
+
+Hub.CreateToggle(farmTab, "Auto Sell (Remote)", Config.AutoSell, function(val)
+    Config.AutoSell = val
+    Hub.Notify("Auto Sell", val and "Enabled (Remote)" or "Disabled", 2)
+end)
+
+Hub.CreateSlider(farmTab, "Auto Sell Interval", 15, 300, Config.AutoSellInterval, "s", function(val)
+    Config.AutoSellInterval = val
 end)
 
 -- Section: Target Fish Farm
@@ -1458,7 +1615,7 @@ Hub.CreateDropdown(farmTab, "Select Target Fish", fishOptions, fishOptions[1], f
         if f.Name == name then
             currentTargetFish = f
             if Config.AutoFarmFish then
-                safeTeleport(f.Pos)
+                safeTeleport(f.Pos, f.LookAt, { WaterEdge = true, ZoneName = f.Zone })
                 if Config.AutoEquipTargetBait and f.Bait then
                     equipBaitRemote(f.Bait)
                 end
@@ -1477,7 +1634,7 @@ Hub.CreateToggle(farmTab, "Auto Farm Fish", Config.AutoFarmFish, function(val)
         Config.AutoShake = true
         Config.AutoReel = true
         if currentTargetFish then
-            safeTeleport(currentTargetFish.Pos)
+            safeTeleport(currentTargetFish.Pos, currentTargetFish.LookAt, { WaterEdge = true, ZoneName = currentTargetFish.Zone })
             if Config.AutoEquipTargetBait and currentTargetFish.Bait then
                 equipBaitRemote(currentTargetFish.Bait)
             end
@@ -1503,12 +1660,12 @@ end)
 
 Hub.CreateButton(farmTab, "Teleport to Fish Spot", function()
     if currentTargetFish then
-        safeTeleport(currentTargetFish.Pos)
+        safeTeleport(currentTargetFish.Pos, currentTargetFish.LookAt, { WaterEdge = true, ZoneName = currentTargetFish.Zone })
         if Config.AutoEquipTargetBait and currentTargetFish.Bait then
             equipBaitRemote(currentTargetFish.Bait)
         end
     end
-end)
+end, btnStyle)
 
 -- Section: Target Item Farm
 Hub.CreateSection(farmTab, "Target Item Farm")
@@ -1524,7 +1681,7 @@ Hub.CreateDropdown(farmTab, "Select Target Item", itemOptions, itemOptions[1], f
         if itm.Name == name then
             currentTargetItem = itm
             if Config.AutoFarmItem then
-                safeTeleport(itm.Pos)
+                safeTeleport(itm.Pos, itm.LookAt, { WaterEdge = true })
                 if itm.RecommendedBait then
                     equipBaitRemote(itm.RecommendedBait)
                 end
@@ -1543,7 +1700,7 @@ Hub.CreateToggle(farmTab, "Auto Farm Items", Config.AutoFarmItem, function(val)
         Config.AutoShake = true
         Config.AutoReel = true
         if currentTargetItem then
-            safeTeleport(currentTargetItem.Pos)
+            safeTeleport(currentTargetItem.Pos, currentTargetItem.LookAt, { WaterEdge = true })
             if currentTargetItem.RecommendedBait then
                 equipBaitRemote(currentTargetItem.RecommendedBait)
             end
@@ -1562,12 +1719,12 @@ end)
 
 Hub.CreateButton(farmTab, "Teleport to Item Spot", function()
     if currentTargetItem then
-        safeTeleport(currentTargetItem.Pos)
+        safeTeleport(currentTargetItem.Pos, currentTargetItem.LookAt, { WaterEdge = true })
         if currentTargetItem.RecommendedBait then
             equipBaitRemote(currentTargetItem.RecommendedBait)
         end
     end
-end)
+end, btnStyle)
 
 -- Section: Best Farming Spots
 Hub.CreateSection(farmTab, "Best Farming Spots")
@@ -1582,7 +1739,7 @@ Hub.CreateDropdown(farmTab, "Select Best Spot", bestSpotOptions, bestSpotOptions
         if sp.Name == val then
             currentBestSpot = sp
             if Config.AutoFarmSpot then
-                safeTeleport(sp.Pos)
+                safeTeleport(sp.Pos, sp.LookAt, { WaterEdge = true })
             end
             break
         end
@@ -1591,9 +1748,9 @@ end)
 
 Hub.CreateButton(farmTab, "Teleport to Best Spot", function()
     if currentBestSpot then
-        safeTeleport(currentBestSpot.Pos)
+        safeTeleport(currentBestSpot.Pos, currentBestSpot.LookAt, { WaterEdge = true })
     end
-end)
+end, btnStyle)
 
 Hub.CreateToggle(farmTab, "Auto Farm at Best Spot", Config.AutoFarmSpot, function(val)
     Config.AutoFarmSpot = val
@@ -1604,7 +1761,7 @@ Hub.CreateToggle(farmTab, "Auto Farm at Best Spot", Config.AutoFarmSpot, functio
         Config.AutoShake = true
         Config.AutoReel = true
         if currentBestSpot then
-            safeTeleport(currentBestSpot.Pos)
+            safeTeleport(currentBestSpot.Pos, currentBestSpot.LookAt, { WaterEdge = true })
             Hub.Notify("Spot Farm", "Farming at " .. currentBestSpot.Name, 3)
         end
     else
@@ -1618,28 +1775,15 @@ Hub.CreateToggle(farmTab, "Auto Farm at Best Spot", Config.AutoFarmSpot, functio
     end
 end)
 
--- Section: Sales
-Hub.CreateSection(farmTab, "Sales")
-
-Hub.CreateToggle(farmTab, "Auto Sell", Config.AutoSell, function(val)
-    Config.AutoSell = val
-    Hub.Notify("Auto Sell", val and "Enabled" or "Disabled", 2)
-end)
-
-Hub.CreateButton(farmTab, "Sell All Fish", function()
-    executeAutoSell()
-    Hub.Notify("Sales", "Sold all fish.", 2)
-end)
-
 local shopTab = Hub.CreateTab("Shop", {
     Icon = "🛒",
     Size = 18,
-    Color = Color3.fromRGB(255, 170, 0),
-    ActiveColor = Color3.fromRGB(255, 200, 50)
+    Color = Color3.fromRGB(195, 155, 85),
+    ActiveColor = Color3.fromRGB(225, 185, 115)
 })
 
 -- Section: Fishing Rods
-Hub.CreateSection(shopTab, "Fishing Rods")
+Hub.CreateSection(shopTab, "Fishing Rods (Remote)")
 local selectedRod = RodRegistry[1]
 local rodOptions = {}
 for _, item in ipairs(RodRegistry) do
@@ -1654,14 +1798,14 @@ Hub.CreateDropdown(shopTab, "Select Rod", rodOptions, rodOptions[1], function(va
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Rod", function()
+Hub.CreateButton(shopTab, "Buy Selected Rod (Remote)", function()
     if selectedRod then
-        purchaseItemAtLocation(selectedRod.Pos, selectedRod.Name)
+        purchaseRemote(selectedRod.Name, "rod", selectedRod.Pos, 1)
     end
-end)
+end, btnStyle)
 
 -- Section: Totems & Relics
-Hub.CreateSection(shopTab, "Totems & Relics")
+Hub.CreateSection(shopTab, "Totems & Relics (Remote)")
 local selectedTotem = TotemRegistry[1]
 local totemOptions = {}
 for _, item in ipairs(TotemRegistry) do
@@ -1676,14 +1820,14 @@ Hub.CreateDropdown(shopTab, "Select Totem / Relic", totemOptions, totemOptions[1
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Totem / Relic", function()
+Hub.CreateButton(shopTab, "Buy Selected Totem / Relic (Remote)", function()
     if selectedTotem then
-        purchaseItemAtLocation(selectedTotem.Pos, selectedTotem.Name)
+        purchaseRemote(selectedTotem.Name, "item", selectedTotem.Pos, 1)
     end
-end)
+end, btnStyle)
 
 -- Section: Diving & Gear
-Hub.CreateSection(shopTab, "Diving & Gear")
+Hub.CreateSection(shopTab, "Diving & Gear (Remote)")
 local selectedGear = GearRegistry[1]
 local gearOptions = {}
 for _, item in ipairs(GearRegistry) do
@@ -1698,14 +1842,14 @@ Hub.CreateDropdown(shopTab, "Select Gear", gearOptions, gearOptions[1], function
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Gear", function()
+Hub.CreateButton(shopTab, "Buy Selected Gear (Remote)", function()
     if selectedGear then
-        purchaseItemAtLocation(selectedGear.Pos, selectedGear.Name)
+        purchaseRemote(selectedGear.Name, "item", selectedGear.Pos, 1)
     end
-end)
+end, btnStyle)
 
 -- Section: Utility & Tools
-Hub.CreateSection(shopTab, "Utility & Tools")
+Hub.CreateSection(shopTab, "Utility & Tools (Remote)")
 local selectedUtility = UtilityRegistry[1]
 local utilityOptions = {}
 for _, item in ipairs(UtilityRegistry) do
@@ -1720,14 +1864,14 @@ Hub.CreateDropdown(shopTab, "Select Utility", utilityOptions, utilityOptions[1],
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Utility", function()
+Hub.CreateButton(shopTab, "Buy Selected Utility (Remote)", function()
     if selectedUtility then
-        purchaseItemAtLocation(selectedUtility.Pos, selectedUtility.Name)
+        purchaseRemote(selectedUtility.Name, "item", selectedUtility.Pos, 1)
     end
-end)
+end, btnStyle)
 
 -- Section: Bait & Crates
-Hub.CreateSection(shopTab, "Bait & Crates")
+Hub.CreateSection(shopTab, "Bait & Crates (Remote)")
 local selectedBait = BaitRegistry[1]
 local baitOptions = {}
 for _, item in ipairs(BaitRegistry) do
@@ -1742,14 +1886,14 @@ Hub.CreateDropdown(shopTab, "Select Bait", baitOptions, baitOptions[1], function
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Bait", function()
+Hub.CreateButton(shopTab, "Buy Selected Bait (Remote)", function()
     if selectedBait then
-        purchaseItemAtLocation(selectedBait.Pos, selectedBait.Name)
+        purchaseRemote(selectedBait.Name, "bait", selectedBait.Pos, 1)
     end
-end)
+end, btnStyle)
 
 -- Section: Boats
-Hub.CreateSection(shopTab, "Boats")
+Hub.CreateSection(shopTab, "Boats (Remote)")
 local selectedBoat = BoatRegistry[1]
 local boatOptions = {}
 for _, item in ipairs(BoatRegistry) do
@@ -1764,17 +1908,17 @@ Hub.CreateDropdown(shopTab, "Select Boat", boatOptions, boatOptions[1], function
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Boat", function()
+Hub.CreateButton(shopTab, "Buy Selected Boat (Remote)", function()
     if selectedBoat then
         purchaseBoat(selectedBoat.Name)
     end
-end)
+end, btnStyle)
 
 local utilTab = Hub.CreateTab("Utility", {
     Icon = "⚡",
     Size = 18,
-    Color = Color3.fromRGB(0, 255, 170),
-    ActiveColor = Color3.fromRGB(80, 255, 200)
+    Color = Color3.fromRGB(85, 180, 145),
+    ActiveColor = Color3.fromRGB(115, 210, 175)
 })
 
 Hub.CreateSection(utilTab, "Player")
@@ -1799,13 +1943,13 @@ Hub.CreateButton(utilTab, "Fullbright", function()
         Lighting.OutdoorAmbient = Color3.fromRGB(128, 128, 128)
     end)
     Hub.Notify("Visuals", "Fullbright activated.", 2)
-end)
+end, btnStyle)
 
 local tpTab = Hub.CreateTab("Teleports", {
     Icon = "📍",
     Size = 18,
-    Color = Color3.fromRGB(255, 180, 0),
-    ActiveColor = Color3.fromRGB(255, 210, 50)
+    Color = Color3.fromRGB(150, 145, 210),
+    ActiveColor = Color3.fromRGB(180, 175, 235)
 })
 
 -- Section: Islands & Areas
@@ -1825,9 +1969,9 @@ Hub.CreateDropdown(tpTab, "Select Area", islandOptions, islandOptions[1], functi
 end)
 Hub.CreateButton(tpTab, "Teleport to Area", function()
     if selectedIsland then
-        safeTeleport(selectedIsland.Pos, selectedIsland.LookAt, { SpawnFolder = selectedIsland.SpawnFolder })
+        safeTeleport(selectedIsland.Pos, selectedIsland.LookAt, { SpawnFolder = selectedIsland.SpawnFolder, ZoneName = selectedIsland.Name })
     end
-end)
+end, btnStyle)
 
 -- Section: All NPCs
 Hub.CreateSection(tpTab, "All NPCs")
@@ -1848,7 +1992,7 @@ Hub.CreateButton(tpTab, "Teleport to NPC", function()
     if selectedNpc then
         safeTeleport(selectedNpc.Pos, nil, { NpcName = selectedNpc.Name })
     end
-end)
+end, btnStyle)
 
 -- Section: Points of Interest
 Hub.CreateSection(tpTab, "Points of Interest")
@@ -1869,6 +2013,6 @@ Hub.CreateButton(tpTab, "Teleport to POI", function()
     if selectedPoi then
         safeTeleport(selectedPoi.Pos, selectedPoi.LookAt)
     end
-end)
+end, btnStyle)
 
-Hub.Notify("Unknown Hub", "Fisch Suite Loaded 🎣", 3)
+Hub.Notify("Unknown Hub", "Fisch Suite Loaded", 3)
