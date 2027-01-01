@@ -359,6 +359,20 @@ pcall(function()
     end
 end)
 
+pcall(function()
+    local erc = require(ReplicatedStorage.client.legacyControllers.EnvironmentResourceController)
+    if erc and erc._Tick then
+        erc._OrigTick = erc._OrigTick or erc._Tick
+        local origTick = erc._OrigTick
+        erc._Tick = function(self, ...)
+            if Config.InfiniteOxygen then
+                updateEnvironmentResources()
+            end
+            return origTick(self, ...)
+        end
+    end
+end)
+
 RunService.RenderStepped:Connect(function()
     if Config.InfiniteOxygen then
         updateEnvironmentResources()
@@ -1554,10 +1568,28 @@ pcall(function()
             local hasPrice = (p ~= nil and p < math.huge)
             local hasReq = (r.LevelRequirement or r.BestiaryRequirement or r.CrewRatingRequirement or r.Requirements or r.Hint)
             if (not r.Unpurchasable and hasPrice) or isRandom or (not r.Unpurchasable and hasReq) then
+                local fromToSpawn = {
+                    ["Moosewood"] = "Moosewood", ["Roslit"] = "Roslit", ["Roslit Volcano"] = "Roslit",
+                    ["Sunstone"] = "Sunstone", ["Terrapin"] = "Terrapin", ["Snowcap"] = "Snowcap",
+                    ["Ancient Isle"] = "AncientIsle", ["Forsaken Shores"] = "Forsaken Shores",
+                    ["Desolate Deep"] = "DesolateDeep", ["The Depths"] = "The Depths",
+                    ["Vertigo"] = "Vertigo", ["Atlantis"] = "Atlantis",
+                    ["Glacial Grotto"] = "GlacialGrotto", ["Volcanic Vents"] = "Volcanic Vents",
+                    ["Scoria Reach"] = "Scoria Reach", ["Keepers Altar"] = "Keepers Altar",
+                    ["Abyssal Zenith"] = "Abyssal Zenith", ["Calm Zone"] = "Calm Zone",
+                    ["Castaway Cliffs"] = "Castaway Cliffs", ["Challenger's Deep"] = "Challengers Deep",
+                    ["Cryogenic Canal"] = "CryogenicCanal", ["Crystal Cove"] = "CrystalCove",
+                    ["Cultist Lair"] = "Cult Main", ["Frigid Cavern"] = "FrigidCavern",
+                    ["Living Garden"] = "Living Garden", ["Lost Jungle"] = "Lost Jungle",
+                    ["Luminescent Cavern"] = "LuminescentCavern", ["Overgrowth Caves"] = "OvergrowthCaves",
+                    ["Tidefall"] = "Tidefall"
+                }
+                local fromStr = tostring(r.From or "")
+                local sf = fromToSpawn[fromStr]
                 local prev = existingByName[tostring(name)]
                 local pos = prev and prev.Pos or nil
-                if not pos and zp and r.From then
-                    local zPart = zp:FindFirstChild(tostring(r.From))
+                if not pos and zp and fromStr ~= "" then
+                    local zPart = zp:FindFirstChild(fromStr)
                     if zPart and zPart:IsA("BasePart") then
                         pos = zPart.Position
                     end
@@ -1583,6 +1615,7 @@ pcall(function()
                     Price = hasPrice and p or 999999999,
                     DisplayPrice = hasPrice and p or nil,
                     Pos = pos,
+                    SpawnFolder = sf,
                     From = tostring(r.From or "Unknown"),
                     ReqText = (#reqs > 0) and table.concat(reqs, " | ") or "None",
                     Hint = r.Hint and tostring(r.Hint) or "",
@@ -1708,7 +1741,17 @@ local function showRodTasksHUD(rod)
         tpBtn.Parent = frame
         local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 6); bc.Parent = tpBtn
         tpBtn.MouseButton1Click:Connect(function()
-            safeTeleport(tpPos)
+            local w = Workspace:FindFirstChild("world")
+            local inter = w and w:FindFirstChild("interactables")
+            local liveRod = inter and inter:FindFirstChild(rod.Name)
+            if liveRod then
+                local lp2 = liveRod:IsA("BasePart") and liveRod.Position or liveRod:GetPivot().Position
+                safeTeleport(lp2 + Vector3.new(0, 2, 3))
+            elseif rod.IsRandom then
+                safeTeleport(tpPos)
+            else
+                safeTeleport(tpPos, nil, { SpawnFolder = rod.SpawnFolder, ZoneName = rod.From })
+            end
         end)
     end
 end
