@@ -1673,17 +1673,19 @@ local function clearWaypointPath()
     activePathTarget = nil
 end
 
-local function snapPointToGround(pt, char)
+local function snapPointToGround(pt, char, baseY)
     local rp = RaycastParams.new()
     rp.FilterType = Enum.RaycastFilterType.Exclude
     rp.FilterDescendantsInstances = { char, activePathFolder, Workspace:FindFirstChild("zones") }
     rp.IgnoreWater = false
     rp.RespectCanCollide = true
-    local hit = Workspace:Raycast(pt + Vector3.new(0, 12, 0), Vector3.new(0, -60, 0), rp)
+    local refY = baseY or pt.Y
+    local origin = Vector3.new(pt.X, refY + 80, pt.Z)
+    local hit = Workspace:Raycast(origin, Vector3.new(0, -350, 0), rp)
     if hit then
-        return hit.Position + Vector3.new(0, 0.2, 0)
+        return hit.Position + Vector3.new(0, 0.35, 0)
     end
-    return pt - Vector3.new(0, 2.5, 0)
+    return Vector3.new(pt.X, refY - 2.5, pt.Z)
 end
 
 local isBuildingPath = false
@@ -1720,15 +1722,20 @@ local function rebuildGroundPathSegments(startPos, endPos, char)
             table.insert(pts, snapPointToGround(wp.Position, char))
         end
     else
-        -- Instant ground-hugging segmented guide
-        local maxDraw = math.min(totalDist, 450)
-        local step = 14
-        local dir = totalDist > 0.1 and delta.Unit or Vector3.new(0, 0, 1)
+        -- Instant ground-hugging segmented guide along XZ (never climbs into the sky)
+        local xzDelta = Vector3.new(delta.X, 0, delta.Z)
+        local xzDist = xzDelta.Magnitude
+        local maxDraw = math.min(xzDist, 450)
+        local step = 12
+        local dir = xzDist > 0.1 and xzDelta.Unit or Vector3.new(0, 0, 1)
+        local curY = startPos.Y
         for d = 0, maxDraw, step do
-            table.insert(pts, snapPointToGround(startPos + dir * d, char))
+            local p = snapPointToGround(startPos + dir * d, char, curY)
+            curY = p.Y + 2.5
+            table.insert(pts, p)
         end
-        if maxDraw >= totalDist - 2 then
-            table.insert(pts, snapPointToGround(endPos, char))
+        if maxDraw >= xzDist - 2 then
+            table.insert(pts, snapPointToGround(endPos, char, endPos.Y))
         end
     end
 
@@ -1884,8 +1891,8 @@ local function showRodTasksHUD(rod)
     frame.BackgroundColor3 = Color3.fromRGB(13, 16, 23)
     frame.BackgroundTransparency = 0.08
     frame.BorderSizePixel = 0
-    frame.Active = true
-    frame.Draggable = true
+    frame.Active = false
+    frame.Draggable = false
     frame.Parent = rodTaskGui
 
     local c = Instance.new("UICorner")
