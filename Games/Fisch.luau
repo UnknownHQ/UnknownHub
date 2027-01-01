@@ -1514,12 +1514,12 @@ local BoatRegistry = {
 -- Merge all live rods from ReplicatedStorage.shared.modules.library.rods & sort all shop registries by Price
 local function findRandomRodOnMap()
     local w = Workspace:FindFirstChild("world")
-    local containers = { w and w:FindFirstChild("interactables"), Workspace:FindFirstChild("active"), w and w:FindFirstChild("npcs") }
+    local containers = { w and w:FindFirstChild("interactables"), Workspace:FindFirstChild("active") }
     for _, c in ipairs(containers) do
         if c then
             for _, obj in ipairs(c:GetDescendants()) do
                 local n = string.lower(obj.Name or "")
-                if n == "random rod" or string.find(n, "daily shopkeeper", 1, true) then
+                if n == "random rod" then
                     local pos = obj:IsA("BasePart") and obj.Position or (obj:IsA("Model") and obj:GetPivot().Position)
                     if pos then
                         return true, pos, obj.Name
@@ -1694,7 +1694,7 @@ local function showRodTasksHUD(rod)
     body.Text = statusLine .. "\nTasks: " .. tostring(rod.ReqText or "None") .. "\nHint: " .. (rod.Hint ~= "" and rod.Hint or "Purchase at location.")
     body.Parent = frame
 
-    local tpPos = mapPos or rod.Pos
+    local tpPos = mapPos or (rod.IsRandom and Vector3.new(223, 139, 16) or rod.Pos)
     if tpPos then
         local tpBtn = Instance.new("TextButton")
         tpBtn.Size = UDim2.new(1, -24, 0, 28)
@@ -1702,7 +1702,7 @@ local function showRodTasksHUD(rod)
         tpBtn.BackgroundColor3 = Color3.fromRGB(50, 145, 175)
         tpBtn.BorderSizePixel = 0
         tpBtn.Font = Enum.Font.GothamBold
-        tpBtn.Text = mapPos and "Teleport to Spawned Random Rod" or ("Teleport to " .. tostring(rod.From or "Rod"))
+        tpBtn.Text = mapPos and "Teleport to Spawned Random Rod" or (rod.IsRandom and "Teleport to Daily Shopkeeper (Moosewood)" or ("Teleport to " .. tostring(rod.From or "Rod")))
         tpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
         tpBtn.TextSize = 12
         tpBtn.Parent = frame
@@ -1967,6 +1967,16 @@ local function purchaseRemote(modelName, itemType, fallbackPos, qty)
         return false
     end
 
+    if modelName == "Random Rod" then
+        local found, mapPos = findRandomRodOnMap()
+        if found and mapPos then
+            safeTeleport(mapPos + Vector3.new(0, 2, 0))
+            task.wait(0.4)
+        else
+            Hub.Notify("Shop", "Random Rod is not spawned on the map. Check Daily Shopkeeper (requires Lv.100).", 4)
+        end
+    end
+
     local purchaseEv = events and events:FindFirstChild("purchase")
     if purchaseEv then
         local ok = pcall(function()
@@ -2127,6 +2137,7 @@ local NpcRegistry = {
     { Name = "Construction Lead (Sunstone)", Pos = Vector3.new(-945, 218, -970) },
     { Name = "Construction Worker (Sunstone)", Pos = Vector3.new(-933, 241, -975) },
     { Name = "Crazy Cat Lady (Depths)", Pos = Vector3.new(2025, -648, 2460) },
+    { Name = "Daily Shopkeeper (Moosewood)", Pos = Vector3.new(223, 139, 16) },
     { Name = "Daisy (Moosewood)", Pos = Vector3.new(561, 167, 208) },
     { Name = "Disco Dan (Sunstone)", Pos = Vector3.new(-1063, 204, -937) },
     { Name = "Dr. Anton (Depths)", Pos = Vector3.new(2045, -648, 2465) },
