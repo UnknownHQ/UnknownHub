@@ -1648,26 +1648,112 @@ sortByPrice(UtilityRegistry)
 sortByPrice(BaitRegistry)
 sortByPrice(BoatRegistry)
 
+local PathfindingService = game:GetService("PathfindingService")
 local activePathAnchor = nil
+local activePathFolder = nil
 local activePathConn = nil
 local activePathLabel = nil
+local activePathTarget = nil
 
 local function clearWaypointPath()
     if activePathConn then
         pcall(function() activePathConn:Disconnect() end)
         activePathConn = nil
     end
+    if activePathFolder then
+        pcall(function() activePathFolder:Destroy() end)
+        activePathFolder = nil
+    end
     if activePathAnchor then
         pcall(function() activePathAnchor:Destroy() end)
         activePathAnchor = nil
     end
     activePathLabel = nil
+    activePathTarget = nil
+end
+
+local function snapPointToGround(pt, char)
+    local rp = RaycastParams.new()
+    rp.FilterType = Enum.RaycastFilterType.Exclude
+    rp.FilterDescendantsInstances = { char, activePathFolder, Workspace:FindFirstChild("zones") }
+    rp.IgnoreWater = false
+    rp.RespectCanCollide = true
+    local hit = Workspace:Raycast(pt + Vector3.new(0, 12, 0), Vector3.new(0, -60, 0), rp)
+    if hit then
+        return hit.Position + Vector3.new(0, 0.2, 0)
+    end
+    return pt - Vector3.new(0, 2.5, 0)
+end
+
+local function rebuildGroundPathSegments(startPos, endPos, char)
+    if not activePathFolder or not activePathFolder.Parent then return end
+    for _, ch in ipairs(activePathFolder:GetChildren()) do
+        ch:Destroy()
+    end
+
+    local pts = {}
+    local path = PathfindingService:CreatePath({
+        AgentRadius = 2.5,
+        AgentHeight = 5,
+        AgentCanJump = true,
+        AgentCanClimb = true,
+        WaypointSpacing = 12
+    })
+    local ok = pcall(function()
+        path:ComputeAsync(startPos, endPos)
+    end)
+    if ok and path.Status == Enum.PathStatus.Success then
+        for _, wp in ipairs(path:GetWaypoints()) do
+            table.insert(pts, snapPointToGround(wp.Position, char))
+        end
+    else
+        -- Ground-hugging segmented guide when target is across water or unstreamed chunk
+        local delta = endPos - startPos
+        local totalDist = delta.Magnitude
+        local maxDraw = math.min(totalDist, 450)
+        local step = 14
+        local dir = totalDist > 0.1 and delta.Unit or Vector3.new(0, 0, 1)
+        for d = 0, maxDraw, step do
+            table.insert(pts, snapPointToGround(startPos + dir * d, char))
+        end
+        if maxDraw >= totalDist - 2 then
+            table.insert(pts, snapPointToGround(endPos, char))
+        end
+    end
+
+    for i = 1, #pts - 1 do
+        local p1 = pts[i]
+        local p2 = pts[i + 1]
+        local segVec = p2 - p1
+        local segLen = segVec.Magnitude
+        if segLen > 0.5 then
+            local seg = Instance.new("Part")
+            seg.Name = "UHPathSeg"
+            seg.Anchored = true
+            seg.CanCollide = false
+            seg.CanQuery = false
+            seg.CanTouch = false
+            seg.CastShadow = false
+            seg.Material = Enum.Material.Neon
+            seg.Color = Color3.fromRGB(70, 220, 250)
+            seg.Transparency = 0.2
+            seg.Size = Vector3.new(1.3, 0.12, segLen + 0.3)
+            seg.CFrame = CFrame.lookAt((p1 + p2) * 0.5, p2)
+            seg.Parent = activePathFolder
+        end
+    end
 end
 
 local function setWaypointPath(targetPos, label)
     clearWaypointPath()
     if not targetPos then return end
     activePathLabel = tostring(label or "Target")
+    activePathTarget = targetPos
+
+    local folder = Instance.new("Folder")
+    folder.Name = "UHGroundPath"
+    folder.Parent = Workspace
+    activePathFolder = folder
 
     local anchor = Instance.new("Part")
     anchor.Name = "UHPathAnchor"
@@ -1681,12 +1767,9 @@ local function setWaypointPath(targetPos, label)
     anchor.Parent = Workspace
     activePathAnchor = anchor
 
-    local att1 = Instance.new("Attachment")
-    att1.Parent = anchor
-
     local bb = Instance.new("BillboardGui")
-    bb.Size = UDim2.new(0, 220, 0, 36)
-    bb.StudsOffset = Vector3.new(0, 3, 0)
+    bb.Size = UDim2.new(0, 230, 0, 36)
+    bb.StudsOffset = Vector3.new(0, 3.5, 0)
     bb.AlwaysOnTop = true
     bb.MaxDistance = 30000
     bb.Adornee = anchor
@@ -1715,37 +1798,25 @@ local function setWaypointPath(targetPos, label)
     lbl.Text = activePathLabel
     lbl.Parent = pill
 
-    local beam = Instance.new("Beam")
-    beam.Color = ColorSequence.new(Color3.fromRGB(70, 215, 245), Color3.fromRGB(245, 200, 85))
-    beam.Width0 = 0.9
-    beam.Width1 = 0.9
-    beam.FaceCamera = true
-    beam.LightEmission = 1
-    beam.Transparency = NumberSequence.new(0.15)
-    beam.Attachment1 = att1
-    beam.Parent = anchor
-
-    -- Clean up BillboardGui when anchor is destroyed
     anchor.Destroying:Connect(function()
         pcall(function() bb:Destroy() end)
     end)
 
+    local lastBuild = 0
     activePathConn = RunService.RenderStepped:Connect(function()
         local char = LocalPlayer.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
         if not root or not anchor.Parent then return end
-        local att0 = root:FindFirstChild("UHPathAtt0")
-        if not att0 then
-            att0 = Instance.new("Attachment")
-            att0.Name = "UHPathAtt0"
-            att0.Parent = root
-        end
-        beam.Attachment0 = att0
         local dist = math.floor((anchor.Position - root.Position).Magnitude)
         lbl.Text = string.format("%s (%dm)", activePathLabel, dist)
         if dist <= 14 then
             Hub.Notify("Path", "Arrived at " .. activePathLabel .. "!", 2)
             clearWaypointPath()
+            return
+        end
+        if tick() - lastBuild >= 0.65 then
+            lastBuild = tick()
+            task.spawn(rebuildGroundPathSegments, root.Position, anchor.Position, char)
         end
     end)
 end
@@ -1788,8 +1859,8 @@ local function showRodTasksHUD(rod)
     rodTaskGui.Parent = getGuiRoot()
 
     local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(0, 320, 0, 195)
-    frame.Position = UDim2.new(0.5, -160, 0.5, -97)
+    frame.Size = UDim2.new(0, 340, 0, 245)
+    frame.Position = UDim2.new(0.5, -170, 0.5, -122)
     frame.BackgroundColor3 = Color3.fromRGB(13, 16, 23)
     frame.BackgroundTransparency = 0.08
     frame.BorderSizePixel = 0
@@ -1839,8 +1910,29 @@ local function showRodTasksHUD(rod)
         statusLine = statusLine .. "\nMap Status: " .. (mapFound and ("APPEARED (" .. tostring(mapName) .. ")") or "Not currently spawned on map")
     end
 
+    local steps = {}
+    local stepNum = 1
+    if rod.ReqText and rod.ReqText ~= "None" then
+        for part in string.gmatch(rod.ReqText, "[^|]+") do
+            local clean = part:match("^%s*(.-)%s*$")
+            if clean and clean ~= "" then
+                table.insert(steps, tostring(stepNum) .. ". Complete: " .. clean)
+                stepNum = stepNum + 1
+            end
+        end
+    end
+    table.insert(steps, tostring(stepNum) .. ". Go to: " .. tostring(rod.From or "Location"))
+    stepNum = stepNum + 1
+    if rod.Hint and rod.Hint ~= "" then
+        table.insert(steps, tostring(stepNum) .. ". " .. rod.Hint)
+        stepNum = stepNum + 1
+    end
+    if rod.DisplayPrice then
+        table.insert(steps, tostring(stepNum) .. ". Purchase for " .. formatComma(rod.DisplayPrice) .. " C$")
+    end
+
     local body = Instance.new("TextLabel")
-    body.Size = UDim2.new(1, -24, 0, 110)
+    body.Size = UDim2.new(1, -24, 0, 158)
     body.Position = UDim2.new(0, 12, 0, 36)
     body.BackgroundTransparency = 1
     body.Font = Enum.Font.Gotham
@@ -1849,7 +1941,7 @@ local function showRodTasksHUD(rod)
     body.TextXAlignment = Enum.TextXAlignment.Left
     body.TextColor3 = Color3.fromRGB(215, 225, 240)
     body.TextSize = 11
-    body.Text = statusLine .. "\nTasks: " .. tostring(rod.ReqText or "None") .. "\nHint: " .. (rod.Hint ~= "" and rod.Hint or "Purchase at location.")
+    body.Text = statusLine .. "\nSteps:\n" .. table.concat(steps, "\n")
     body.Parent = frame
 
     local resolvedPos, isLiveObj = resolveRodTargetPos(rod, mapPos)
@@ -1858,28 +1950,30 @@ local function showRodTasksHUD(rod)
         local distStr = lpRoot and (tostring(math.floor((resolvedPos - lpRoot.Position).Magnitude)) .. "m") or "?"
         body.Text = body.Text .. string.format("\nTarget: (%d, %d, %d) • %s", math.floor(resolvedPos.X), math.floor(resolvedPos.Y), math.floor(resolvedPos.Z), distStr)
 
+        local pathToggleOn = (activePathAnchor ~= nil)
         local pathBtn = Instance.new("TextButton")
         pathBtn.Size = UDim2.new(0.48, -14, 0, 28)
         pathBtn.Position = UDim2.new(0, 12, 1, -38)
-        pathBtn.BackgroundColor3 = activePathAnchor and Color3.fromRGB(165, 70, 70) or Color3.fromRGB(65, 130, 95)
+        pathBtn.BackgroundColor3 = pathToggleOn and Color3.fromRGB(55, 165, 115) or Color3.fromRGB(45, 52, 68)
         pathBtn.BorderSizePixel = 0
         pathBtn.Font = Enum.Font.GothamBold
-        pathBtn.Text = activePathAnchor and "Clear Path" or "Show Path"
+        pathBtn.Text = pathToggleOn and "Show Path: ON" or "Show Path: OFF"
         pathBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
         pathBtn.TextSize = 12
         pathBtn.Parent = frame
         local pbc = Instance.new("UICorner"); pbc.CornerRadius = UDim.new(0, 6); pbc.Parent = pathBtn
         pathBtn.MouseButton1Click:Connect(function()
-            if activePathAnchor then
+            pathToggleOn = not pathToggleOn
+            if not pathToggleOn then
                 clearWaypointPath()
-                pathBtn.Text = "Show Path"
-                pathBtn.BackgroundColor3 = Color3.fromRGB(65, 130, 95)
+                pathBtn.Text = "Show Path: OFF"
+                pathBtn.BackgroundColor3 = Color3.fromRGB(45, 52, 68)
             else
                 local rp = resolveRodTargetPos(rod, mapPos)
                 if rp then
                     setWaypointPath(rp, rod.Name .. " (" .. tostring(rod.From or "Target") .. ")")
-                    pathBtn.Text = "Clear Path"
-                    pathBtn.BackgroundColor3 = Color3.fromRGB(165, 70, 70)
+                    pathBtn.Text = "Show Path: ON"
+                    pathBtn.BackgroundColor3 = Color3.fromRGB(55, 165, 115)
                 end
             end
         end)
@@ -1890,7 +1984,7 @@ local function showRodTasksHUD(rod)
         tpBtn.BackgroundColor3 = Color3.fromRGB(50, 145, 175)
         tpBtn.BorderSizePixel = 0
         tpBtn.Font = Enum.Font.GothamBold
-        tpBtn.Text = mapPos and "TP Random Rod" or (rod.IsRandom and "TP Daily Shopkeeper" or "Teleport")
+        tpBtn.Text = "Teleport to Location"
         tpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
         tpBtn.TextSize = 12
         tpBtn.Parent = frame
