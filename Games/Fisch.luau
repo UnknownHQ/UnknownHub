@@ -146,6 +146,7 @@ local Config = {
     -- Economy
     AutoSell = false,
     AutoSellInterval = 60,
+    ShowRodPath = false,
 
     -- Visuals & Radar
     PlayerESP = false,
@@ -1685,31 +1686,41 @@ local function snapPointToGround(pt, char)
     return pt - Vector3.new(0, 2.5, 0)
 end
 
+local isBuildingPath = false
 local function rebuildGroundPathSegments(startPos, endPos, char)
-    if not activePathFolder or not activePathFolder.Parent then return end
-    for _, ch in ipairs(activePathFolder:GetChildren()) do
-        ch:Destroy()
-    end
+    if isBuildingPath or not activePathFolder or not activePathFolder.Parent then return end
+    isBuildingPath = true
 
     local pts = {}
-    local path = PathfindingService:CreatePath({
-        AgentRadius = 2.5,
-        AgentHeight = 5,
-        AgentCanJump = true,
-        AgentCanClimb = true,
-        WaypointSpacing = 12
-    })
-    local ok = pcall(function()
-        path:ComputeAsync(startPos, endPos)
-    end)
-    if ok and path.Status == Enum.PathStatus.Success then
+    local delta = endPos - startPos
+    local totalDist = delta.Magnitude
+    local usedPath = false
+
+    if totalDist <= 220 then
+        local path = PathfindingService:CreatePath({
+            AgentRadius = 2.5,
+            AgentHeight = 5,
+            AgentCanJump = true,
+            AgentCanClimb = true,
+            WaypointSpacing = 12
+        })
+        local ok = pcall(function()
+            path:ComputeAsync(startPos, endPos)
+        end)
+        if ok and path.Status == Enum.PathStatus.Success then
+            usedPath = true
+            for _, wp in ipairs(path:GetWaypoints()) do
+                table.insert(pts, snapPointToGround(wp.Position, char))
+            end
+        end
+    end
+
+    if not usedPath then
         for _, wp in ipairs(path:GetWaypoints()) do
             table.insert(pts, snapPointToGround(wp.Position, char))
         end
     else
-        -- Ground-hugging segmented guide when target is across water or unstreamed chunk
-        local delta = endPos - startPos
-        local totalDist = delta.Magnitude
+        -- Instant ground-hugging segmented guide
         local maxDraw = math.min(totalDist, 450)
         local step = 14
         local dir = totalDist > 0.1 and delta.Unit or Vector3.new(0, 0, 1)
@@ -1719,6 +1730,14 @@ local function rebuildGroundPathSegments(startPos, endPos, char)
         if maxDraw >= totalDist - 2 then
             table.insert(pts, snapPointToGround(endPos, char))
         end
+    end
+
+    if not activePathFolder or not activePathFolder.Parent then
+        isBuildingPath = false
+        return
+    end
+    for _, ch in ipairs(activePathFolder:GetChildren()) do
+        ch:Destroy()
     end
 
     for i = 1, #pts - 1 do
@@ -1742,6 +1761,7 @@ local function rebuildGroundPathSegments(startPos, endPos, char)
             seg.Parent = activePathFolder
         end
     end
+    isBuildingPath = false
 end
 
 local function setWaypointPath(targetPos, label)
@@ -1960,10 +1980,13 @@ local function showRodTasksHUD(rod)
         pathBtn.Text = pathToggleOn and "Show Path: ON" or "Show Path: OFF"
         pathBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
         pathBtn.TextSize = 12
+        pathBtn.ZIndex = 10
+        pathBtn.Active = true
         pathBtn.Parent = frame
         local pbc = Instance.new("UICorner"); pbc.CornerRadius = UDim.new(0, 6); pbc.Parent = pathBtn
-        pathBtn.MouseButton1Click:Connect(function()
+        pathBtn.Activated:Connect(function()
             pathToggleOn = not pathToggleOn
+            Config.ShowRodPath = pathToggleOn
             if not pathToggleOn then
                 clearWaypointPath()
                 pathBtn.Text = "Show Path: OFF"
@@ -2913,6 +2936,21 @@ local rodDropdown = Hub.CreateDropdown(shopTab, "Select Rod", rodOptions, rodOpt
         if item.Name == name then
             selectedRod = item
             break
+        end
+    end
+end)
+Hub.CreateToggle(shopTab, "Show Path to Rod", Config.ShowRodPath, function(val)
+    Config.ShowRodPath = val
+    if not val then
+        clearWaypointPath()
+    elseif selectedRod then
+        local _, mp = false, nil
+        if selectedRod.IsRandom then
+            _, mp = findRandomRodOnMap()
+        end
+        local rp = resolveRodTargetPos(selectedRod, mp)
+        if rp then
+            setWaypointPath(rp, selectedRod.Name .. " (" .. tostring(selectedRod.From or "Target") .. ")")
         end
     end
 end)
