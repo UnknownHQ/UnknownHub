@@ -1680,12 +1680,13 @@ local function snapPointToGround(pt, char, baseY)
     rp.IgnoreWater = false
     rp.RespectCanCollide = true
     local refY = baseY or pt.Y
-    local origin = Vector3.new(pt.X, refY + 80, pt.Z)
-    local hit = Workspace:Raycast(origin, Vector3.new(0, -350, 0), rp)
+    -- Cast from just above head height (+5) so cave ceilings are never hit
+    local origin = Vector3.new(pt.X, refY + 5, pt.Z)
+    local hit = Workspace:Raycast(origin, Vector3.new(0, -45, 0), rp)
     if hit then
-        return hit.Position + Vector3.new(0, 0.35, 0)
+        return hit.Position + Vector3.new(0, 0.5, 0)
     end
-    return Vector3.new(pt.X, refY - 2.5, pt.Z)
+    return Vector3.new(pt.X, refY - 2.2, pt.Z)
 end
 
 local isBuildingPath = false
@@ -1712,26 +1713,21 @@ local function rebuildGroundPathSegments(startPos, endPos, char)
         if ok and path.Status == Enum.PathStatus.Success then
             usedPath = true
             for _, wp in ipairs(path:GetWaypoints()) do
-                table.insert(pts, snapPointToGround(wp.Position, char))
+                table.insert(pts, snapPointToGround(wp.Position, char, wp.Position.Y))
             end
         end
     end
 
     if not usedPath then
-        for _, wp in ipairs(path:GetWaypoints()) do
-            table.insert(pts, snapPointToGround(wp.Position, char))
-        end
-    else
-        -- Instant ground-hugging segmented guide along XZ (never climbs into the sky)
         local xzDelta = Vector3.new(delta.X, 0, delta.Z)
         local xzDist = xzDelta.Magnitude
-        local maxDraw = math.min(xzDist, 450)
-        local step = 12
+        local maxDraw = math.min(xzDist, 500)
+        local step = 16
         local dir = xzDist > 0.1 and xzDelta.Unit or Vector3.new(0, 0, 1)
         local curY = startPos.Y
         for d = 0, maxDraw, step do
             local p = snapPointToGround(startPos + dir * d, char, curY)
-            curY = p.Y + 2.5
+            curY = p.Y + 2.2
             table.insert(pts, p)
         end
         if maxDraw >= xzDist - 2 then
@@ -1747,25 +1743,42 @@ local function rebuildGroundPathSegments(startPos, endPos, char)
         ch:Destroy()
     end
 
-    for i = 1, #pts - 1 do
-        local p1 = pts[i]
-        local p2 = pts[i + 1]
-        local segVec = p2 - p1
-        local segLen = segVec.Magnitude
-        if segLen > 0.5 then
-            local seg = Instance.new("Part")
-            seg.Name = "UHPathSeg"
-            seg.Anchored = true
-            seg.CanCollide = false
-            seg.CanQuery = false
-            seg.CanTouch = false
-            seg.CastShadow = false
-            seg.Material = Enum.Material.Neon
-            seg.Color = Color3.fromRGB(70, 220, 250)
-            seg.Transparency = 0.2
-            seg.Size = Vector3.new(1.3, 0.12, segLen + 0.3)
-            seg.CFrame = CFrame.lookAt((p1 + p2) * 0.5, p2)
-            seg.Parent = activePathFolder
+    if #pts >= 2 then
+        local holder = Instance.new("Part")
+        holder.Name = "UHPathHolder"
+        holder.Anchored = true
+        holder.CanCollide = false
+        holder.CanQuery = false
+        holder.CanTouch = false
+        holder.Transparency = 1
+        holder.Size = Vector3.new(1, 1, 1)
+        holder.Position = Vector3.zero
+        holder.Parent = activePathFolder
+
+        local atts = {}
+        for _, p in ipairs(pts) do
+            local att = Instance.new("Attachment")
+            att.WorldPosition = p
+            att.Parent = holder
+            table.insert(atts, att)
+        end
+
+        for i = 1, #atts - 1 do
+            local beam = Instance.new("Beam")
+            beam.Name = "UHPathBeam"
+            beam.Attachment0 = atts[i]
+            beam.Attachment1 = atts[i + 1]
+            beam.FaceCamera = true
+            beam.LightEmission = 1
+            beam.Width0 = 2.0
+            beam.Width1 = 2.0
+            beam.Texture = "rbxassetid://446111271"
+            beam.TextureMode = Enum.TextureMode.Wrap
+            beam.TextureLength = 6
+            beam.TextureSpeed = 3.0
+            beam.Color = ColorSequence.new(Color3.fromRGB(70, 225, 255), Color3.fromRGB(115, 255, 195))
+            beam.Transparency = NumberSequence.new(0.1)
+            beam.Parent = holder
         end
     end
     isBuildingPath = false
