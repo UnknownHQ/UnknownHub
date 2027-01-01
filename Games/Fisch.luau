@@ -1648,6 +1648,131 @@ sortByPrice(UtilityRegistry)
 sortByPrice(BaitRegistry)
 sortByPrice(BoatRegistry)
 
+local activePathAnchor = nil
+local activePathConn = nil
+local activePathLabel = nil
+
+local function clearWaypointPath()
+    if activePathConn then
+        pcall(function() activePathConn:Disconnect() end)
+        activePathConn = nil
+    end
+    if activePathAnchor then
+        pcall(function() activePathAnchor:Destroy() end)
+        activePathAnchor = nil
+    end
+    activePathLabel = nil
+end
+
+local function setWaypointPath(targetPos, label)
+    clearWaypointPath()
+    if not targetPos then return end
+    activePathLabel = tostring(label or "Target")
+
+    local anchor = Instance.new("Part")
+    anchor.Name = "UHPathAnchor"
+    anchor.Anchored = true
+    anchor.CanCollide = false
+    anchor.CanQuery = false
+    anchor.CanTouch = false
+    anchor.Transparency = 1
+    anchor.Size = Vector3.new(1, 1, 1)
+    anchor.Position = targetPos
+    anchor.Parent = Workspace
+    activePathAnchor = anchor
+
+    local att1 = Instance.new("Attachment")
+    att1.Parent = anchor
+
+    local bb = Instance.new("BillboardGui")
+    bb.Size = UDim2.new(0, 220, 0, 36)
+    bb.StudsOffset = Vector3.new(0, 3, 0)
+    bb.AlwaysOnTop = true
+    bb.MaxDistance = 30000
+    bb.Adornee = anchor
+    bb.Parent = getGuiRoot()
+
+    local pill = Instance.new("Frame")
+    pill.AnchorPoint = Vector2.new(0.5, 0.5)
+    pill.Position = UDim2.new(0.5, 0, 0.5, 0)
+    pill.AutomaticSize = Enum.AutomaticSize.X
+    pill.Size = UDim2.new(0, 0, 0, 24)
+    pill.BackgroundColor3 = Color3.fromRGB(13, 16, 23)
+    pill.BackgroundTransparency = 0.15
+    pill.BorderSizePixel = 0
+    pill.Parent = bb
+    local pc = Instance.new("UICorner"); pc.CornerRadius = UDim.new(0, 7); pc.Parent = pill
+    local ps = Instance.new("UIStroke"); ps.Color = Color3.fromRGB(70, 210, 240); ps.Thickness = 1.4; ps.Parent = pill
+    local pp = Instance.new("UIPadding"); pp.PaddingLeft = UDim2.new(0, 8); pp.PaddingRight = UDim2.new(0, 8); pp.Parent = pill
+
+    local lbl = Instance.new("TextLabel")
+    lbl.AutomaticSize = Enum.AutomaticSize.X
+    lbl.Size = UDim2.new(0, 0, 1, 0)
+    lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextColor3 = Color3.fromRGB(235, 245, 255)
+    lbl.TextSize = 11
+    lbl.Text = activePathLabel
+    lbl.Parent = pill
+
+    local beam = Instance.new("Beam")
+    beam.Color = ColorSequence.new(Color3.fromRGB(70, 215, 245), Color3.fromRGB(245, 200, 85))
+    beam.Width0 = 0.9
+    beam.Width1 = 0.9
+    beam.FaceCamera = true
+    beam.LightEmission = 1
+    beam.Transparency = NumberSequence.new(0.15)
+    beam.Attachment1 = att1
+    beam.Parent = anchor
+
+    -- Clean up BillboardGui when anchor is destroyed
+    anchor.Destroying:Connect(function()
+        pcall(function() bb:Destroy() end)
+    end)
+
+    activePathConn = RunService.RenderStepped:Connect(function()
+        local char = LocalPlayer.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if not root or not anchor.Parent then return end
+        local att0 = root:FindFirstChild("UHPathAtt0")
+        if not att0 then
+            att0 = Instance.new("Attachment")
+            att0.Name = "UHPathAtt0"
+            att0.Parent = root
+        end
+        beam.Attachment0 = att0
+        local dist = math.floor((anchor.Position - root.Position).Magnitude)
+        lbl.Text = string.format("%s (%dm)", activePathLabel, dist)
+        if dist <= 14 then
+            Hub.Notify("Path", "Arrived at " .. activePathLabel .. "!", 2)
+            clearWaypointPath()
+        end
+    end)
+end
+
+local function resolveRodTargetPos(rod, mapPos)
+    local w = Workspace:FindFirstChild("world")
+    local inter = w and w:FindFirstChild("interactables")
+    local liveRod = inter and inter:FindFirstChild(rod.Name)
+    if liveRod then
+        return (liveRod:IsA("BasePart") and liveRod.Position or liveRod:GetPivot().Position) + Vector3.new(0, 2, 3), true
+    end
+    if mapPos then
+        return mapPos, false
+    end
+    if rod.SpawnFolder and w and w:FindFirstChild("spawns") then
+        local f = w.spawns:FindFirstChild(rod.SpawnFolder)
+        local sp = f and f:FindFirstChildWhichIsA("BasePart", true)
+        if sp then
+            return sp.Position + Vector3.new(0, 3.5, 0), false
+        end
+    end
+    if rod.IsRandom then
+        return Vector3.new(223, 139, 16), false
+    end
+    return rod.Pos, false
+end
+
 local rodTaskGui = nil
 local function showRodTasksHUD(rod)
     if not rod then return end
@@ -1727,30 +1852,55 @@ local function showRodTasksHUD(rod)
     body.Text = statusLine .. "\nTasks: " .. tostring(rod.ReqText or "None") .. "\nHint: " .. (rod.Hint ~= "" and rod.Hint or "Purchase at location.")
     body.Parent = frame
 
-    local tpPos = mapPos or (rod.IsRandom and Vector3.new(223, 139, 16) or rod.Pos)
-    if tpPos then
+    local resolvedPos, isLiveObj = resolveRodTargetPos(rod, mapPos)
+    if resolvedPos then
+        local lpRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+        local distStr = lpRoot and (tostring(math.floor((resolvedPos - lpRoot.Position).Magnitude)) .. "m") or "?"
+        body.Text = body.Text .. string.format("\nTarget: (%d, %d, %d) • %s", math.floor(resolvedPos.X), math.floor(resolvedPos.Y), math.floor(resolvedPos.Z), distStr)
+
+        local pathBtn = Instance.new("TextButton")
+        pathBtn.Size = UDim2.new(0.48, -14, 0, 28)
+        pathBtn.Position = UDim2.new(0, 12, 1, -38)
+        pathBtn.BackgroundColor3 = activePathAnchor and Color3.fromRGB(165, 70, 70) or Color3.fromRGB(65, 130, 95)
+        pathBtn.BorderSizePixel = 0
+        pathBtn.Font = Enum.Font.GothamBold
+        pathBtn.Text = activePathAnchor and "Clear Path" or "Show Path"
+        pathBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        pathBtn.TextSize = 12
+        pathBtn.Parent = frame
+        local pbc = Instance.new("UICorner"); pbc.CornerRadius = UDim.new(0, 6); pbc.Parent = pathBtn
+        pathBtn.MouseButton1Click:Connect(function()
+            if activePathAnchor then
+                clearWaypointPath()
+                pathBtn.Text = "Show Path"
+                pathBtn.BackgroundColor3 = Color3.fromRGB(65, 130, 95)
+            else
+                local rp = resolveRodTargetPos(rod, mapPos)
+                if rp then
+                    setWaypointPath(rp, rod.Name .. " (" .. tostring(rod.From or "Target") .. ")")
+                    pathBtn.Text = "Clear Path"
+                    pathBtn.BackgroundColor3 = Color3.fromRGB(165, 70, 70)
+                end
+            end
+        end)
+
         local tpBtn = Instance.new("TextButton")
-        tpBtn.Size = UDim2.new(1, -24, 0, 28)
-        tpBtn.Position = UDim2.new(0, 12, 1, -38)
+        tpBtn.Size = UDim2.new(0.52, -14, 0, 28)
+        tpBtn.Position = UDim2.new(0.48, 2, 1, -38)
         tpBtn.BackgroundColor3 = Color3.fromRGB(50, 145, 175)
         tpBtn.BorderSizePixel = 0
         tpBtn.Font = Enum.Font.GothamBold
-        tpBtn.Text = mapPos and "Teleport to Spawned Random Rod" or (rod.IsRandom and "Teleport to Daily Shopkeeper (Moosewood)" or ("Teleport to " .. tostring(rod.From or "Rod")))
+        tpBtn.Text = mapPos and "TP Random Rod" or (rod.IsRandom and "TP Daily Shopkeeper" or "Teleport")
         tpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
         tpBtn.TextSize = 12
         tpBtn.Parent = frame
         local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 6); bc.Parent = tpBtn
         tpBtn.MouseButton1Click:Connect(function()
-            local w = Workspace:FindFirstChild("world")
-            local inter = w and w:FindFirstChild("interactables")
-            local liveRod = inter and inter:FindFirstChild(rod.Name)
-            if liveRod then
-                local lp2 = liveRod:IsA("BasePart") and liveRod.Position or liveRod:GetPivot().Position
-                safeTeleport(lp2 + Vector3.new(0, 2, 3))
-            elseif rod.IsRandom then
-                safeTeleport(tpPos)
+            local rp, liveFound = resolveRodTargetPos(rod, mapPos)
+            if liveFound or rod.IsRandom then
+                safeTeleport(rp)
             else
-                safeTeleport(tpPos, nil, { SpawnFolder = rod.SpawnFolder, ZoneName = rod.From })
+                safeTeleport(rp, nil, { SpawnFolder = rod.SpawnFolder, ZoneName = rod.From })
             end
         end)
     end
