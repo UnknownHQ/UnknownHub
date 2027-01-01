@@ -1511,6 +1511,208 @@ local BoatRegistry = {
     { Name = "Airboat", Price = 5000000 }
 }
 
+-- Merge all live rods from ReplicatedStorage.shared.modules.library.rods & sort all shop registries by Price
+local function findRandomRodOnMap()
+    local w = Workspace:FindFirstChild("world")
+    local containers = { w and w:FindFirstChild("interactables"), Workspace:FindFirstChild("active"), w and w:FindFirstChild("npcs") }
+    for _, c in ipairs(containers) do
+        if c then
+            for _, obj in ipairs(c:GetDescendants()) do
+                local n = string.lower(obj.Name or "")
+                if n == "random rod" or string.find(n, "daily shopkeeper", 1, true) then
+                    local pos = obj:IsA("BasePart") and obj.Position or (obj:IsA("Model") and obj:GetPivot().Position)
+                    if pos then
+                        return true, pos, obj.Name
+                    end
+                end
+            end
+        end
+    end
+    return false, nil, nil
+end
+
+pcall(function()
+    local rodsMod = ReplicatedStorage:FindFirstChild("shared")
+        and ReplicatedStorage.shared:FindFirstChild("modules")
+        and ReplicatedStorage.shared.modules:FindFirstChild("library")
+        and ReplicatedStorage.shared.modules.library:FindFirstChild("rods")
+    if not rodsMod then return end
+    local ok, rodLib = pcall(require, rodsMod)
+    if not ok or type(rodLib) ~= "table" then return end
+
+    local existingByName = {}
+    for _, entry in ipairs(RodRegistry) do
+        existingByName[entry.Name] = entry
+    end
+
+    local zp = Workspace:FindFirstChild("zones") and Workspace.zones:FindFirstChild("player")
+    local merged = {}
+    for name, r in pairs(rodLib) do
+        if type(r) == "table" and not r.AdminOnly then
+            local p = tonumber(r.Price)
+            local isRandom = (tostring(name) == "Random Rod")
+            local hasPrice = (p ~= nil and p < math.huge)
+            local hasReq = (r.LevelRequirement or r.BestiaryRequirement or r.CrewRatingRequirement or r.Requirements or r.Hint)
+            if (not r.Unpurchasable and hasPrice) or isRandom or (not r.Unpurchasable and hasReq) then
+                local prev = existingByName[tostring(name)]
+                local pos = prev and prev.Pos or nil
+                if not pos and zp and r.From then
+                    local zPart = zp:FindFirstChild(tostring(r.From))
+                    if zPart and zPart:IsA("BasePart") then
+                        pos = zPart.Position
+                    end
+                end
+
+                local reqs = {}
+                if r.LevelRequirement then table.insert(reqs, "Level " .. tostring(r.LevelRequirement)) end
+                if r.BestiaryRequirement then
+                    local bz = type(r.BestiaryRequirement) == "table" and (r.BestiaryRequirement.Zone or r.BestiaryRequirement.Area or "Zone") or tostring(r.BestiaryRequirement)
+                    table.insert(reqs, "Bestiary: " .. tostring(bz))
+                end
+                if r.CrewRatingRequirement then table.insert(reqs, "Crew Rating: " .. tostring(r.CrewRatingRequirement)) end
+                if r.LocalCurrency then table.insert(reqs, "Currency: " .. tostring(r.LocalCurrency)) end
+                if r.DisturbanceContributionQuest then table.insert(reqs, "Event/Quest Task") end
+                if type(r.Requirements) == "table" and #r.Requirements > 0 then
+                    table.insert(reqs, "Tasks: " .. tostring(#r.Requirements))
+                elseif type(r.Requirements) == "string" and r.Requirements ~= "" then
+                    table.insert(reqs, r.Requirements)
+                end
+
+                table.insert(merged, {
+                    Name = tostring(name),
+                    Price = hasPrice and p or 999999999,
+                    DisplayPrice = hasPrice and p or nil,
+                    Pos = pos,
+                    From = tostring(r.From or "Unknown"),
+                    ReqText = (#reqs > 0) and table.concat(reqs, " | ") or "None",
+                    Hint = r.Hint and tostring(r.Hint) or "",
+                    IsRandom = isRandom
+                })
+            end
+        end
+    end
+
+    if #merged > 0 then
+        RodRegistry = merged
+    end
+end)
+
+local function sortByPrice(reg)
+    table.sort(reg, function(a, b)
+        local pa = tonumber(a.Price) or 0
+        local pb = tonumber(b.Price) or 0
+        if pa == pb then
+            return tostring(a.Name) < tostring(b.Name)
+        end
+        return pa < pb
+    end)
+end
+
+sortByPrice(RodRegistry)
+sortByPrice(TotemRegistry)
+sortByPrice(GearRegistry)
+sortByPrice(UtilityRegistry)
+sortByPrice(BaitRegistry)
+sortByPrice(BoatRegistry)
+
+local rodTaskGui = nil
+local function showRodTasksHUD(rod)
+    if not rod then return end
+    if rodTaskGui then
+        pcall(function() rodTaskGui:Destroy() end)
+        rodTaskGui = nil
+    end
+
+    rodTaskGui = Instance.new("ScreenGui")
+    rodTaskGui.Name = "UHRodTasksHUD"
+    rodTaskGui.ResetOnSpawn = false
+    rodTaskGui.IgnoreGuiInset = true
+    rodTaskGui.Parent = getGuiRoot()
+
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0, 320, 0, 195)
+    frame.Position = UDim2.new(0.5, -160, 0.5, -97)
+    frame.BackgroundColor3 = Color3.fromRGB(13, 16, 23)
+    frame.BackgroundTransparency = 0.08
+    frame.BorderSizePixel = 0
+    frame.Active = true
+    frame.Draggable = true
+    frame.Parent = rodTaskGui
+
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 10)
+    c.Parent = frame
+    local s = Instance.new("UIStroke")
+    s.Color = Color3.fromRGB(195, 155, 85)
+    s.Thickness = 1.4
+    s.Parent = frame
+
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.new(0, 24, 0, 24)
+    closeBtn.Position = UDim2.new(1, -30, 0, 6)
+    closeBtn.BackgroundColor3 = Color3.fromRGB(40, 45, 58)
+    closeBtn.BorderSizePixel = 0
+    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.Text = "X"
+    closeBtn.TextColor3 = Color3.fromRGB(235, 240, 250)
+    closeBtn.TextSize = 11
+    closeBtn.Parent = frame
+    local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0, 6); cc.Parent = closeBtn
+    closeBtn.MouseButton1Click:Connect(function()
+        if rodTaskGui then rodTaskGui:Destroy(); rodTaskGui = nil end
+    end)
+
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -44, 0, 26)
+    title.Position = UDim2.new(0, 12, 0, 6)
+    title.BackgroundTransparency = 1
+    title.Font = Enum.Font.GothamBold
+    title.Text = rod.Name .. "  (" .. (rod.DisplayPrice and (formatComma(rod.DisplayPrice) .. " C$") or "Quest/Special") .. ")"
+    title.TextColor3 = Color3.fromRGB(245, 225, 165)
+    title.TextSize = 13
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.TextTruncate = Enum.TextTruncate.AtEnd
+    title.Parent = frame
+
+    local statusLine = "Location: " .. tostring(rod.From or "Unknown")
+    local mapFound, mapPos, mapName = false, nil, nil
+    if rod.IsRandom then
+        mapFound, mapPos, mapName = findRandomRodOnMap()
+        statusLine = statusLine .. "\nMap Status: " .. (mapFound and ("APPEARED (" .. tostring(mapName) .. ")") or "Not currently spawned on map")
+    end
+
+    local body = Instance.new("TextLabel")
+    body.Size = UDim2.new(1, -24, 0, 110)
+    body.Position = UDim2.new(0, 12, 0, 36)
+    body.BackgroundTransparency = 1
+    body.Font = Enum.Font.Gotham
+    body.TextWrapped = true
+    body.TextYAlignment = Enum.TextYAlignment.Top
+    body.TextXAlignment = Enum.TextXAlignment.Left
+    body.TextColor3 = Color3.fromRGB(215, 225, 240)
+    body.TextSize = 11
+    body.Text = statusLine .. "\nTasks: " .. tostring(rod.ReqText or "None") .. "\nHint: " .. (rod.Hint ~= "" and rod.Hint or "Purchase at location.")
+    body.Parent = frame
+
+    local tpPos = mapPos or rod.Pos
+    if tpPos then
+        local tpBtn = Instance.new("TextButton")
+        tpBtn.Size = UDim2.new(1, -24, 0, 28)
+        tpBtn.Position = UDim2.new(0, 12, 1, -38)
+        tpBtn.BackgroundColor3 = Color3.fromRGB(50, 145, 175)
+        tpBtn.BorderSizePixel = 0
+        tpBtn.Font = Enum.Font.GothamBold
+        tpBtn.Text = mapPos and "Teleport to Spawned Random Rod" or ("Teleport to " .. tostring(rod.From or "Rod"))
+        tpBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+        tpBtn.TextSize = 12
+        tpBtn.Parent = frame
+        local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 6); bc.Parent = tpBtn
+        tpBtn.MouseButton1Click:Connect(function()
+            safeTeleport(tpPos)
+        end)
+    end
+end
+
 local function isStorePrompt(p)
     if not p or not p.Enabled then return false end
     local act = string.lower(p.ActionText or "")
@@ -1973,10 +2175,70 @@ local PoiRegistry = {
     { Name = "Rod Crafting Table", Pos = Vector3.new(-3138, -731, 1852) },
     { Name = "Roslit Volcano Crater", Pos = Vector3.new(-1968, 170, 263) },
     { Name = "Snowcap Peak", Pos = Vector3.new(2650, 182, 2550) },
-    { Name = "Sunstone Docks", Pos = Vector3.new(-946, 131, -1117) },
-    { Name = "Sunstone Lighthouse", Pos = Vector3.new(-900, 310, -1200) },
+    { Name = "Sunstone Docks", Pos = Vector3.new(-935, 132, -1108) },
     { Name = "Vertigo Waterfall", Pos = Vector3.new(-140, -510, 1090) }
 }
+
+local function refreshLiveTeleports()
+    -- Merge all live Workspace.zones.player areas
+    local areaSeen = {}
+    for _, item in ipairs(IslandRegistry) do
+        areaSeen[string.lower(item.Name)] = true
+    end
+    local zp = Workspace:FindFirstChild("zones") and Workspace.zones:FindFirstChild("player")
+    if zp then
+        for _, z in ipairs(zp:GetChildren()) do
+            if z:IsA("BasePart") and not areaSeen[string.lower(z.Name)] then
+                areaSeen[string.lower(z.Name)] = true
+                table.insert(IslandRegistry, { Name = z.Name, Pos = z.Position, ZoneName = z.Name })
+            end
+        end
+    end
+    table.sort(IslandRegistry, function(a, b) return a.Name < b.Name end)
+
+    -- Merge all live streamed Workspace.world.npcs
+    local npcSeen = {}
+    for _, item in ipairs(NpcRegistry) do
+        local clean = string.lower(item.Name:gsub("%s*%b()", ""))
+        npcSeen[clean] = true
+    end
+    local w = Workspace:FindFirstChild("world")
+    local npcsFolder = w and w:FindFirstChild("npcs")
+    if npcsFolder then
+        for _, obj in ipairs(npcsFolder:GetDescendants()) do
+            if obj:IsA("Model") and obj:FindFirstChildOfClass("Humanoid") then
+                local clean = string.lower(obj.Name)
+                if not npcSeen[clean] then
+                    npcSeen[clean] = true
+                    table.insert(NpcRegistry, { Name = obj.Name, Pos = obj:GetPivot().Position })
+                end
+            end
+        end
+    end
+    table.sort(NpcRegistry, function(a, b) return a.Name < b.Name end)
+
+    -- Merge notable live interactables into PoiRegistry
+    local poiSeen = {}
+    for _, item in ipairs(PoiRegistry) do
+        poiSeen[string.lower(item.Name)] = true
+    end
+    local inter = w and w:FindFirstChild("interactables")
+    if inter then
+        for _, obj in ipairs(inter:GetChildren()) do
+            if (obj:IsA("Model") or obj:IsA("BasePart")) and not poiSeen[string.lower(obj.Name)] then
+                local low = string.lower(obj.Name)
+                if string.find(low, "totem", 1, true) or string.find(low, "altar", 1, true) or string.find(low, "anvil", 1, true) or string.find(low, "craft", 1, true) or string.find(low, "random rod", 1, true) then
+                    poiSeen[low] = true
+                    local p = obj:IsA("BasePart") and obj.Position or obj:GetPivot().Position
+                    table.insert(PoiRegistry, { Name = obj.Name, Pos = p })
+                end
+            end
+        end
+    end
+    table.sort(PoiRegistry, function(a, b) return a.Name < b.Name end)
+end
+
+pcall(refreshLiveTeleports)
 
 local isTeleporting = false
 safeTeleport = function(pos, lookAt, opts)
@@ -2335,11 +2597,19 @@ local shopTab = Hub.CreateTab("Shop", {
 -- Section: Fishing Rods
 Hub.CreateSection(shopTab, "Fishing Rods")
 local selectedRod = RodRegistry[1]
+local function formatRodOption(item)
+    local pStr = item.DisplayPrice and formatPrice(item.DisplayPrice) or "Task/Special"
+    if item.IsRandom then
+        local found = findRandomRodOnMap()
+        return item.Name .. " | " .. pStr .. (found and " [ON MAP]" or " [Not on Map]")
+    end
+    return item.Name .. " | " .. pStr
+end
 local rodOptions = {}
 for _, item in ipairs(RodRegistry) do
-    table.insert(rodOptions, item.Name .. " | " .. formatPrice(item.Price))
+    table.insert(rodOptions, formatRodOption(item))
 end
-Hub.CreateDropdown(shopTab, "Select Rod", rodOptions, rodOptions[1], function(val)
+local rodDropdown = Hub.CreateDropdown(shopTab, "Select Rod", rodOptions, rodOptions[1], function(val)
     local name = val:match("^(.-)%s*|") or val
     for _, item in ipairs(RodRegistry) do
         if item.Name == name then
@@ -2348,9 +2618,24 @@ Hub.CreateDropdown(shopTab, "Select Rod", rodOptions, rodOptions[1], function(va
         end
     end
 end)
+Hub.CreateButton(shopTab, "View Rod Tasks & Info", function()
+    if selectedRod then
+        showRodTasksHUD(selectedRod)
+        if selectedRod.IsRandom and rodDropdown and rodDropdown.Refresh then
+            local refreshed = {}
+            for _, item in ipairs(RodRegistry) do
+                table.insert(refreshed, formatRodOption(item))
+            end
+            rodDropdown:Refresh(refreshed)
+        end
+    end
+end, btnStyle)
 Hub.CreateButton(shopTab, "Buy Selected Rod", function()
     if selectedRod then
-        purchaseRemote(selectedRod.Name, "rod", selectedRod.Pos, 1)
+        local ok = purchaseRemote(selectedRod.Name, "rod", selectedRod.Pos, 1)
+        if not ok and (selectedRod.ReqText ~= "None" or selectedRod.Hint ~= "") then
+            showRodTasksHUD(selectedRod)
+        end
     end
 end, btnStyle)
 

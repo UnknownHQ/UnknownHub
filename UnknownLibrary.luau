@@ -3507,14 +3507,24 @@ return function(opts)
         optLayout.Parent = optionsContainer
 
         local function getFilteredOptions(query)
-
-            if not query or query == "" then return options end
+            local trimmed = query and query:match("^%s*(.-)%s*$") or ""
+            if trimmed == "" then return options end
             local filtered = {}
-
-            local lowerQuery = string.lower(query)
+            local tokens = {}
+            for tok in string.gmatch(string.lower(trimmed), "%S+") do
+                table.insert(tokens, tok)
+            end
 
             for _, opt in ipairs(options) do
-                if string.find(string.lower(tostring(opt)), lowerQuery, 1, true) then
+                local lowOpt = string.lower(tostring(opt))
+                local matched = true
+                for _, tok in ipairs(tokens) do
+                    if not string.find(lowOpt, tok, 1, true) then
+                        matched = false
+                        break
+                    end
+                end
+                if matched then
                     table.insert(filtered, opt)
                 end
             end
@@ -3523,7 +3533,7 @@ return function(opts)
         end
 
         local function rebuildOptions(query)
-
+            optionsContainer.CanvasPosition = Vector2.new(0, 0)
             for _, child in ipairs(optionsContainer:GetChildren()) do
                 if child:IsA("TextButton") or child:IsA("TextLabel") then child:Destroy() end
             end
@@ -3636,6 +3646,8 @@ return function(opts)
                 local scrollH = math.min(160, math.max(34, count * 31))
 
                 optionsContainer.Size = UDim2.new(1, -20, 0, scrollH)
+                optionsContainer.CanvasSize = UDim2.new(0, 0, 0, math.max(0, count * 31))
+                optionsContainer.CanvasPosition = Vector2.new(0, 0)
 
                 targetH = (hasSearch and 76 or 44) + scrollH + 8
             end
