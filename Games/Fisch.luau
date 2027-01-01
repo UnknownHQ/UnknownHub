@@ -161,6 +161,10 @@ local Config = {
     FreezeCharacter = false,
     WalkOnWater = false,
     InfiniteOxygen = false,
+    Fly = false,
+    FlySpeed = 60,
+    Noclip = false,
+    WalkSpeedEnabled = false,
     WalkSpeed = 16,
     JumpPower = 50
 }
@@ -787,6 +791,27 @@ end)
 --------------------------------------------------------------------------------
 -- 6. REMOTE AUTO SELL & INVENTORY VALUE ENGINE
 --------------------------------------------------------------------------------
+local function getAquariumFishIds()
+    local aqIds = {}
+    pcall(function()
+        local DataController = require(ReplicatedStorage.client.legacyControllers.DataController)
+        local pRep = DataController and DataController.PlayerDataReplicator
+        local fishIndex = pRep and pRep:TryIndex({"PersonalAquarium", "FishIndex"})
+        if type(fishIndex) == "table" then
+            for k, v in pairs(fishIndex) do
+                aqIds[tostring(k)] = true
+                if type(v) == "table" then
+                    if v.Id then aqIds[tostring(v.Id)] = true end
+                    if v.ItemId then aqIds[tostring(v.ItemId)] = true end
+                elseif type(v) == "string" then
+                    aqIds[v] = true
+                end
+            end
+        end
+    end)
+    return aqIds
+end
+
 local function getInventorySellValue()
     local total = 0
     local computed = false
@@ -796,9 +821,10 @@ local function getInventorySellValue()
         local fishLib = require(ReplicatedStorage.shared.modules.library.fish)
         local invRep = DataController and DataController.InventoryReplicator
         local inv = invRep and invRep:TryIndex({"Inventory"})
+        local aqIds = getAquariumFishIds()
         if type(inv) == "table" and fishing and fishLib then
-            for _, item in pairs(inv) do
-                if type(item) == "table" and item.name and fishLib[item.name] then
+            for id, item in pairs(inv) do
+                if type(item) == "table" and item.name and fishLib[item.name] and not aqIds[tostring(id)] then
                     local fav = item.sub and (item.sub.Favourite or item.sub.Favourited or item.sub.favourite)
                     if not fav then
                         local ok, unitVal = pcall(function()
@@ -869,45 +895,75 @@ local function executeAutoSell()
         local events = ReplicatedStorage:FindFirstChild("events")
         if not events then return end
 
-        local function tryInvoke(remote)
+        local function tryInvoke(remote, ...)
             if not remote then return false end
+            local args = { ... }
             if remote:IsA("RemoteFunction") then
-                local ok, res = pcall(function() return remote:InvokeServer() end)
+                local ok, res = pcall(function() return remote:InvokeServer(table.unpack(args)) end)
                 return ok and res ~= false and res ~= nil
             elseif remote:IsA("RemoteEvent") then
-                remote:FireServer()
+                remote:FireServer(table.unpack(args))
                 return true
             end
             return false
         end
 
-        -- 1. Try Sell Anywhere gamepass remote
+        -- 1. Bulk sell via Sell Anywhere or SellAll (note: game filter may skip high-rarity fish)
         if tryInvoke(events:FindFirstChild("selleverything")) then
             sold = true
-            return
-        end
-
-        -- 2. Try standard Merchant SellAll remote directly
-        local sellAll = events:FindFirstChild("SellAll") or events:FindFirstChild("sell_all")
-        if tryInvoke(sellAll) then
+        elseif tryInvoke(events:FindFirstChild("SellAll") or events:FindFirstChild("sell_all")) then
             sold = true
-            return
         end
 
-        -- 3. Fallback: brief blink to Marc Merchant if server enforces proximity
-        local hrp = getHRP()
-        local merchant = workspace:FindFirstChild("world")
-            and workspace.world:FindFirstChild("npcs")
-            and workspace.world.npcs:FindFirstChild("Merchants")
-            and workspace.world.npcs.Merchants:FindFirstChild("Marc Merchant")
-        local targetCF = (merchant and merchant:GetPivot() * CFrame.new(0, 0, 3)) or CFrame.new(466, 151, 224)
-        if hrp and sellAll then
-            local prevCF = hrp.CFrame
-            hrp.CFrame = targetCF
-            task.wait(0.15)
-            sold = tryInvoke(sellAll)
-            task.wait(0.05)
-            if hrp and hrp.Parent then
+        -- 2. Sell remaining expensive/high-rarity non-favourited, non-aquarium fish individually via events.Sell
+        local sellSingle = events:FindFirstChild("Sell")
+        local DataController = require(ReplicatedStorage.client.legacyControllers.DataController)
+        local fishLib = require(ReplicatedStorage.shared.modules.library.fish)
+        local inv = DataController and DataController.InventoryReplicator and DataController.InventoryReplicator:TryIndex({"Inventory"})
+        local aqIds = getAquariumFishIds()
+
+        local toSell = {}
+        if type(inv) == "table" and fishLib then
+            for id, item in pairs(inv) do
+                if type(item) == "table" and item.name and fishLib[item.name] and not aqIds[tostring(id)] then
+                    local fav = item.sub and (item.sub.Favourite or item.sub.Favourited or item.sub.favourite)
+                    if not fav then
+                        table.insert(toSell, { id = id, item = item })
+                    end
+                end
+            end
+        end
+
+        if #toSell > 0 and sellSingle then
+            local hrp = getHRP()
+            local prevCF = hrp and hrp.CFrame
+            local blinked = false
+            local firstOk = tryInvoke(sellSingle, toSell[1].id)
+            if not firstOk and hrp then
+                local merchant = Workspace:FindFirstChild("world")
+                    and Workspace.world:FindFirstChild("npcs")
+                    and Workspace.world.npcs:FindFirstChild("Merchants")
+                    and Workspace.world.npcs.Merchants:FindFirstChild("Marc Merchant")
+                local targetCF = (merchant and merchant:GetPivot() * CFrame.new(0, 0, 3)) or CFrame.new(466, 151, 224)
+                hrp.CFrame = targetCF
+                task.wait(0.15)
+                blinked = true
+                if tryInvoke(sellSingle, toSell[1].id) then
+                    sold = true
+                end
+            elseif firstOk then
+                sold = true
+            end
+
+            for i = 2, #toSell do
+                if tryInvoke(sellSingle, toSell[i].id) then
+                    sold = true
+                end
+                if i % 8 == 0 then task.wait(0.05) end
+            end
+
+            if blinked and prevCF and hrp and hrp.Parent then
+                task.wait(0.05)
                 hrp.CFrame = prevCF
             end
         end
@@ -1082,7 +1138,17 @@ local genericFishingZones = {
     ["terrapin"] = true, ["mushgrove"] = true
 }
 
-local function collectSpecialFishZones()
+local radarBoxes = {}
+local function clearRadarBoxes()
+    for _, box in ipairs(radarBoxes) do
+        if box and box.Parent then
+            pcall(function() box:Destroy() end)
+        end
+    end
+    table.clear(radarBoxes)
+end
+
+local function collectAllFishingZones()
     local found = {}
     local seen = {}
     local lpRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
@@ -1091,41 +1157,28 @@ local function collectSpecialFishZones()
         if not container then return end
         for _, obj in ipairs(container:GetChildren()) do
             if (obj:IsA("BasePart") or obj:IsA("Model")) and not seen[obj] then
-                local rawName = obj.Name or ""
-                local low = string.lower(rawName)
+                seen[obj] = true
+                local rawName = obj.Name or "Zone"
                 local abundance = obj:GetAttribute("Abundance") or (obj:FindFirstChild("Abundance") and obj.Abundance.Value)
-                local rarity = obj:GetAttribute("Rarity")
-                local isSpecial = (abundance ~= nil) or (rarity ~= nil)
-                    or string.find(low, "megalodon", 1, true)
-                    or string.find(low, "kraken", 1, true)
-                    or string.find(low, "whale", 1, true)
-                    or string.find(low, "orca", 1, true)
-                    or string.find(low, "lovestorm", 1, true)
-                    or string.find(low, "isonade", 1, true)
-                    or string.find(low, "whirlpool", 1, true)
-                    or string.find(low, "sunken", 1, true)
-                    or string.find(low, "scylla", 1, true)
-                    or string.find(low, "mossjaw", 1, true)
-                    or string.find(low, "colossal", 1, true)
-                    or string.find(low, "abundance", 1, true)
-                    or string.find(low, "meteor", 1, true)
-                    or string.find(low, "pool", 1, true)
-                    or string.find(low, "event", 1, true)
-                    or (not genericFishingZones[low] and obj:GetAttribute("Special") == true)
-
-                if isSpecial then
-                    seen[obj] = true
-                    local pos = obj:IsA("BasePart") and obj.Position or obj:GetPivot().Position
-                    local dist = lpRoot and math.floor((pos - lpRoot.Position).Magnitude) or 0
-                    local label = abundance and (rawName .. " [" .. tostring(abundance) .. "]") or rawName
-                    table.insert(found, {
-                        Obj = obj,
-                        Adornee = obj:IsA("BasePart") and obj or (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")),
-                        Name = label,
-                        Pos = pos,
-                        Dist = dist
-                    })
-                end
+                local fishName = obj:GetAttribute("FishName")
+                local pos = obj:IsA("BasePart") and obj.Position or obj:GetPivot().Position
+                local dist = lpRoot and math.floor((pos - lpRoot.Position).Magnitude) or 0
+                local tag = fishName or abundance
+                local label = tag and (rawName .. " - " .. tostring(tag)) or rawName
+                local isBoss = (fishName ~= nil) or string.find(string.lower(rawName), "megalodon", 1, true)
+                    or string.find(string.lower(rawName), "kraken", 1, true)
+                    or string.find(string.lower(rawName), "scylla", 1, true)
+                    or string.find(string.lower(rawName), "whale", 1, true)
+                    or string.find(string.lower(rawName), "orca", 1, true)
+                table.insert(found, {
+                    Obj = obj,
+                    Adornee = obj:IsA("BasePart") and obj or (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")),
+                    Name = label,
+                    Pos = pos,
+                    Dist = dist,
+                    IsBoss = isBoss,
+                    IsAbundance = (abundance ~= nil)
+                })
             end
         end
     end
@@ -1164,8 +1217,6 @@ local function setRadarHUD(enable)
     frame.BackgroundColor3 = Color3.fromRGB(13, 16, 23)
     frame.BackgroundTransparency = 0.14
     frame.BorderSizePixel = 0
-    frame.Active = true
-    frame.Draggable = true
     frame.Parent = radarGui
 
     local corner = Instance.new("UICorner")
@@ -1183,7 +1234,7 @@ local function setRadarHUD(enable)
     title.Position = UDim2.new(0, 10, 0, 4)
     title.BackgroundTransparency = 1
     title.Font = Enum.Font.GothamBold
-    title.Text = "Special Fish Radar"
+    title.Text = "Fish Radar"
     title.TextColor3 = Color3.fromRGB(235, 244, 255)
     title.TextSize = 13
     title.TextXAlignment = Enum.TextXAlignment.Left
@@ -1221,14 +1272,14 @@ local function updateRadarHUD(zonesList)
         empty.Size = UDim2.new(1, 0, 0, 24)
         empty.BackgroundTransparency = 1
         empty.Font = Enum.Font.Gotham
-        empty.Text = "No active special fish zones"
+        empty.Text = "No active fish zones"
         empty.TextColor3 = Color3.fromRGB(150, 165, 185)
         empty.TextSize = 11
         empty.Parent = radarRows
         return
     end
 
-    for i = 1, math.min(8, #zonesList) do
+    for i = 1, math.min(10, #zonesList) do
         local z = zonesList[i]
         local row = Instance.new("Frame")
         row.Size = UDim2.new(1, 0, 0, 24)
@@ -1284,7 +1335,7 @@ local function refreshAllVisuals()
                 local hum = p.Character:FindFirstChildOfClass("Humanoid")
                 if root then
                     UnknownESP.Add("Players", root, {
-                        Text = p.DisplayName ~= p.Name and (p.DisplayName .. " @" .. p.Name) or p.Name,
+                        Text = p.Name,
                         Color = Color3.fromRGB(85, 200, 255),
                         Health = hum and hum.Health or nil,
                         MaxHealth = hum and hum.MaxHealth or nil,
@@ -1298,16 +1349,30 @@ local function refreshAllVisuals()
     end
 
     UnknownESP.Clear("ZoneRadar")
+    clearRadarBoxes()
     if Config.ZoneRadar or Config.RadarHUD then
-        local zonesList = collectSpecialFishZones()
+        local zonesList = collectAllFishingZones()
         if Config.ZoneRadar then
+            local guiRoot = getGuiRoot()
             for _, z in ipairs(zonesList) do
+                local col = z.IsBoss and Color3.fromRGB(255, 185, 55) or (z.IsAbundance and Color3.fromRGB(70, 225, 255) or Color3.fromRGB(100, 235, 165))
+                if z.Adornee and z.Adornee:IsA("BasePart") then
+                    local box = Instance.new("SelectionBox")
+                    box.Name = "UHRadarCube"
+                    box.Adornee = z.Adornee
+                    box.Color3 = col
+                    box.SurfaceColor3 = col
+                    box.LineThickness = 0.14
+                    box.SurfaceTransparency = 0.88
+                    box.Transparency = 0.25
+                    box.Parent = guiRoot
+                    table.insert(radarBoxes, box)
+                end
                 if z.Adornee then
                     UnknownESP.Add("ZoneRadar", z.Adornee, {
                         Text = z.Name,
-                        SubText = "Fish Zone",
-                        Color = Color3.fromRGB(255, 195, 65),
-                        MaxDist = 20000
+                        Color = col,
+                        MaxDist = 25000
                     })
                 end
             end
@@ -1365,6 +1430,81 @@ local function refreshAllVisuals()
         end
     end
 end
+
+-- Movement Engine: Fly, Noclip & WalkSpeed
+local UserInputService = game:GetService("UserInputService")
+local flyBV = nil
+local flyBG = nil
+
+local function stopFly()
+    if flyBV then pcall(function() flyBV:Destroy() end); flyBV = nil end
+    if flyBG then pcall(function() flyBG:Destroy() end); flyBG = nil end
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum then hum.PlatformStand = false end
+end
+
+local function setNoclip(enable)
+    local char = LocalPlayer.Character
+    if not char then return end
+    if not enable then
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and (p.Name == "HumanoidRootPart" or p.Name == "Torso" or p.Name == "UpperTorso" or p.Name == "LowerTorso") then
+                p.CanCollide = true
+            end
+        end
+    end
+end
+
+RunService.Stepped:Connect(function()
+    if Config.Noclip then
+        local char = LocalPlayer.Character
+        if char then
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") and p.CanCollide then
+                    p.CanCollide = false
+                end
+            end
+        end
+    end
+end)
+
+RunService.RenderStepped:Connect(function()
+    local char = LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if Config.WalkSpeedEnabled and hum then
+        hum.WalkSpeed = Config.WalkSpeed or 16
+    end
+    if Config.Fly and root and hum then
+        if not flyBV or flyBV.Parent ~= root then
+            stopFly()
+            flyBV = Instance.new("BodyVelocity")
+            flyBV.MaxForce = Vector3.new(9e4, 9e4, 9e4)
+            flyBV.Velocity = Vector3.zero
+            flyBV.Parent = root
+            flyBG = Instance.new("BodyGyro")
+            flyBG.MaxTorque = Vector3.new(9e4, 9e4, 9e4)
+            flyBG.P = 9e4
+            flyBG.Parent = root
+        end
+        hum.PlatformStand = true
+        local cam = Workspace.CurrentCamera
+        local move = Vector3.zero
+        if cam then
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) then move = move + cam.CFrame.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) then move = move - cam.CFrame.LookVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) then move = move - cam.CFrame.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) then move = move + cam.CFrame.RightVector end
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) then move = move + Vector3.new(0, 1, 0) end
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then move = move - Vector3.new(0, 1, 0) end
+            flyBG.CFrame = cam.CFrame
+        end
+        flyBV.Velocity = (move.Magnitude > 0 and move.Unit or Vector3.zero) * (Config.FlySpeed or 60)
+    elseif flyBV then
+        stopFly()
+    end
+end)
 
 task.spawn(function()
     while true do
@@ -2217,7 +2357,7 @@ local function purchaseItemAtLocation(targetPos, modelName, itemType)
                 local info = promptFrame:FindFirstChild("info")
                 local infoTxt = info and string.lower(info.Text) or ""
                 if string.find(infoTxt, "insufficient") then
-                    Hub.Notify("Shop", "Insufficient funds to purchase " .. modelName .. ".", 3)
+                    Hub.Notify("Shop", "Not enough C$", 3)
                     pcall(function()
                         local conns = getconnections and (getconnections(promptFrame.confirm.Activated) or getconnections(promptFrame.confirm.MouseButton1Click))
                         if conns then for _, c in ipairs(conns) do c:Fire() end end
@@ -2274,10 +2414,10 @@ local function purchaseItemAtLocation(targetPos, modelName, itemType)
     root.AssemblyLinearVelocity = Vector3.zero
     root.CFrame = originalCFrame
     if confirmed then
-        Hub.Notify("Shop", "Purchased " .. modelName .. "!", 3)
+        Hub.Notify("Shop", "Bought " .. modelName, 3)
         return true
     else
-        Hub.Notify("Shop", "Purchase did not complete for " .. modelName .. ".", 3)
+        Hub.Notify("Shop", "Failed to buy " .. modelName, 3)
         return false
     end
 end
@@ -2313,7 +2453,7 @@ local function purchaseRemote(modelName, itemType, fallbackPos, qty)
             purchaseEv:FireServer(modelName, itemType or "item", nil, qty or 1)
         end)
         if ok then
-            Hub.Notify("Shop", "Sent remote purchase for " .. modelName .. ".", 2)
+            Hub.Notify("Shop", "Bought " .. modelName, 2)
             return true
         end
     end
@@ -2321,7 +2461,7 @@ local function purchaseRemote(modelName, itemType, fallbackPos, qty)
     if fallbackPos then
         return purchaseItemAtLocation(fallbackPos, modelName, itemType)
     end
-    Hub.Notify("Shop", "Purchase remote unavailable for " .. modelName .. ".", 3)
+    Hub.Notify("Shop", "Cannot buy " .. modelName, 3)
     return false
 end
 
@@ -2336,7 +2476,7 @@ local function purchaseBoat(boatName)
             Hub.Notify("Shop", "Purchased " .. boatName .. "!", 3)
             return true
         else
-            Hub.Notify("Shop", "Failed: Not enough C$ or already owned.", 3)
+            Hub.Notify("Shop", "Not enough C$ or owned", 3)
             return false
         end
     end
@@ -2658,14 +2798,33 @@ safeTeleport = function(pos, lookAt, opts)
                 end
             end
 
-            -- Snap cleanly to solid collidable ground (+4 to -30), skipping Lava
+            -- Snap cleanly to solid collidable ground with headroom check (avoids inside walls/under floors)
             if not usedOfficialSpawn then
-                local groundHit = Workspace:Raycast(finalPos + Vector3.new(0, 4, 0), Vector3.new(0, -30, 0), rayParams)
-                if groundHit and groundHit.Instance and not string.find(string.lower(groundHit.Instance.Name), "lava", 1, true) then
-                    finalPos = groundHit.Position + Vector3.new(0, 3.5, 0)
-                else
-                    finalPos = finalPos + Vector3.new(0, 3.5, 0)
+                local function isGoodLanding(pt)
+                    local gHit = Workspace:Raycast(pt + Vector3.new(0, 40, 0), Vector3.new(0, -220, 0), rayParams)
+                    if not gHit or not gHit.Instance then return nil end
+                    if string.find(string.lower(gHit.Instance.Name), "lava", 1, true) or gHit.Instance.Name == "Ocean" then return nil end
+                    local stand = gHit.Position + Vector3.new(0, 3.5, 0)
+                    local ceilHit = Workspace:Raycast(stand, Vector3.new(0, 6, 0), rayParams)
+                    if ceilHit then return nil end
+                    return stand
                 end
+
+                local landed = isGoodLanding(finalPos)
+                if not landed then
+                    for _, r in ipairs({10, 20, 35}) do
+                        for a = 0, 315, 45 do
+                            local rad = math.rad(a)
+                            local cand = isGoodLanding(finalPos + Vector3.new(math.cos(rad) * r, 0, math.sin(rad) * r))
+                            if cand then
+                                landed = cand
+                                break
+                            end
+                        end
+                        if landed then break end
+                    end
+                end
+                finalPos = landed or (finalPos + Vector3.new(0, 3.5, 0))
             end
 
             -- For AutoFarm spots, snap to nearest shoreline/dock facing open water
@@ -2693,7 +2852,7 @@ safeTeleport = function(pos, lookAt, opts)
                 root.Anchored = false
             end
 
-            Hub.Notify("Teleport", "Arrived safely at destination.", 2)
+            Hub.Notify("Teleport", "Arrived", 2)
         end)
         isTeleporting = false
     end)
@@ -2741,7 +2900,7 @@ Hub.CreateSection(farmTab, "Sales")
 Hub.CreateButton(farmTab, "Sell All Fish", function()
     task.spawn(function()
         local ok = executeAutoSell()
-        Hub.Notify("Sales", ok and "Sold all unfavourited fish." or "No sellable fish.", 2)
+        Hub.Notify("Sales", ok and "Sold fish" or "Nothing to sell", 2)
         updateBackpackValueLabel()
     end)
 end, btnStyle)
@@ -3159,28 +3318,64 @@ Hub.CreateButton(tpTab, "Teleport to Player", function()
     if tRoot then
         safeTeleport(tRoot.Position + Vector3.new(0, 2, 0))
     else
-        Hub.Notify("Teleport", "Player not loaded or unavailable.", 2)
+        Hub.Notify("Teleport", "Player not found", 2)
     end
 end, btnStyle)
 
--- Section: Islands & Areas
-Hub.CreateSection(tpTab, "Areas")
-local selectedIsland = IslandRegistry[1]
-local islandOptions = {}
-for _, item in ipairs(IslandRegistry) do
-    table.insert(islandOptions, item.Name)
-end
-Hub.CreateDropdown(tpTab, "Select Area", islandOptions, islandOptions[1], function(val)
+-- Section: Combined Locations & Areas (Tagged)
+Hub.CreateSection(tpTab, "Locations & Areas")
+local CombinedTpRegistry = {}
+local function buildCombinedTeleports()
+    table.clear(CombinedTpRegistry)
     for _, item in ipairs(IslandRegistry) do
-        if item.Name == val then
-            selectedIsland = item
+        local clean = (item.Name:gsub("%s*%b()", ""))
+        table.insert(CombinedTpRegistry, {
+            Label = "[AREA] " .. clean,
+            Pos = item.Pos,
+            LookAt = item.LookAt,
+            SpawnFolder = item.SpawnFolder,
+            ZoneName = clean
+        })
+    end
+    for _, item in ipairs(PoiRegistry) do
+        local clean = (item.Name:gsub("%s*%b()", ""))
+        table.insert(CombinedTpRegistry, {
+            Label = "[LOCATION] " .. clean,
+            Pos = item.Pos,
+            LookAt = item.LookAt
+        })
+    end
+    local fZones = Workspace:FindFirstChild("zones") and Workspace.zones:FindFirstChild("fishing")
+    if fZones then
+        for _, z in ipairs(fZones:GetChildren()) do
+            if z:IsA("BasePart") then
+                table.insert(CombinedTpRegistry, {
+                    Label = "[FISH AREA] " .. z.Name,
+                    Pos = z.Position
+                })
+            end
+        end
+    end
+    table.sort(CombinedTpRegistry, function(a, b) return a.Label < b.Label end)
+end
+buildCombinedTeleports()
+
+local selectedCombinedTp = CombinedTpRegistry[1]
+local combinedOptions = {}
+for _, item in ipairs(CombinedTpRegistry) do
+    table.insert(combinedOptions, item.Label)
+end
+Hub.CreateDropdown(tpTab, "Select Destination", combinedOptions, combinedOptions[1], function(val)
+    for _, item in ipairs(CombinedTpRegistry) do
+        if item.Label == val then
+            selectedCombinedTp = item
             break
         end
     end
 end)
-Hub.CreateButton(tpTab, "Teleport to Area", function()
-    if selectedIsland then
-        safeTeleport(selectedIsland.Pos, selectedIsland.LookAt, { SpawnFolder = selectedIsland.SpawnFolder, ZoneName = selectedIsland.Name })
+Hub.CreateButton(tpTab, "Teleport", function()
+    if selectedCombinedTp then
+        safeTeleport(selectedCombinedTp.Pos, selectedCombinedTp.LookAt, { SpawnFolder = selectedCombinedTp.SpawnFolder, ZoneName = selectedCombinedTp.ZoneName })
     end
 end, btnStyle)
 
@@ -3189,11 +3384,11 @@ Hub.CreateSection(tpTab, "NPCs")
 local selectedNpc = NpcRegistry[1]
 local npcOptions = {}
 for _, item in ipairs(NpcRegistry) do
-    table.insert(npcOptions, item.Name)
+    table.insert(npcOptions, (item.Name:gsub("%s*%b()", "")))
 end
 Hub.CreateDropdown(tpTab, "Select NPC", npcOptions, npcOptions[1], function(val)
     for _, item in ipairs(NpcRegistry) do
-        if item.Name == val then
+        if (item.Name:gsub("%s*%b()", "")) == val then
             selectedNpc = item
             break
         end
@@ -3202,27 +3397,6 @@ end)
 Hub.CreateButton(tpTab, "Teleport to NPC", function()
     if selectedNpc then
         safeTeleport(selectedNpc.Pos, nil, { NpcName = selectedNpc.Name })
-    end
-end, btnStyle)
-
--- Section: Points of Interest
-Hub.CreateSection(tpTab, "Locations")
-local selectedPoi = PoiRegistry[1]
-local poiOptions = {}
-for _, item in ipairs(PoiRegistry) do
-    table.insert(poiOptions, item.Name)
-end
-Hub.CreateDropdown(tpTab, "Select Location", poiOptions, poiOptions[1], function(val)
-    for _, item in ipairs(PoiRegistry) do
-        if item.Name == val then
-            selectedPoi = item
-            break
-        end
-    end
-end)
-Hub.CreateButton(tpTab, "Teleport to Location", function()
-    if selectedPoi then
-        safeTeleport(selectedPoi.Pos, selectedPoi.LookAt)
     end
 end, btnStyle)
 
@@ -3236,7 +3410,7 @@ local visualsTab = Hub.CreateTab("Visuals", {
 
 Hub.CreateSection(visualsTab, "Radar")
 
-Hub.CreateToggle(visualsTab, "Special Fish Radar", Config.ZoneRadar, function(val)
+Hub.CreateToggle(visualsTab, "Fish Radar", Config.ZoneRadar, function(val)
     Config.ZoneRadar = val
     pcall(refreshAllVisuals)
 end)
@@ -3300,6 +3474,34 @@ end)
 
 Hub.CreateToggle(miscTab, "Infinite Oxygen", Config.InfiniteOxygen, function(val)
     Config.InfiniteOxygen = val
+end)
+
+Hub.CreateSection(miscTab, "Movement")
+
+Hub.CreateToggle(miscTab, "Fly", Config.Fly, function(val)
+    Config.Fly = val
+    if not val then stopFly() end
+end)
+
+Hub.CreateSlider(miscTab, "Fly Speed", 20, 200, Config.FlySpeed, function(val)
+    Config.FlySpeed = val
+end)
+
+Hub.CreateToggle(miscTab, "Noclip", Config.Noclip, function(val)
+    Config.Noclip = val
+    setNoclip(val)
+end)
+
+Hub.CreateToggle(miscTab, "WalkSpeed", Config.WalkSpeedEnabled, function(val)
+    Config.WalkSpeedEnabled = val
+    if not val then
+        local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        if hum then hum.WalkSpeed = 16 end
+    end
+end)
+
+Hub.CreateSlider(miscTab, "WalkSpeed Value", 16, 120, Config.WalkSpeed, function(val)
+    Config.WalkSpeed = val
 end)
 
 Hub.Notify("Unknown Hub", "Fisch Loaded", 3)
