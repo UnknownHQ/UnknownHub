@@ -1098,6 +1098,79 @@ local function executeAutoSell()
     return sold
 end
 
+local function executeSellHeldFish()
+    local sold, msg = false, "Hold a fish first"
+    pcall(function()
+        local events = ReplicatedStorage:FindFirstChild("events")
+        local sellSingle = events and events:FindFirstChild("Sell")
+        local InventoryController = require(ReplicatedStorage.client.legacyControllers.InventoryController)
+        local fishLib = require(ReplicatedStorage.shared.modules.library.fish)
+
+        local heldId = InventoryController and InventoryController.EquippedItemId
+        local heldItem = InventoryController and InventoryController.EquippedItem
+        if not heldId and LocalPlayer.Character then
+            local tool = LocalPlayer.Character:FindFirstChildOfClass("Tool")
+            local link = tool and tool:FindFirstChild("link")
+            if link and link:IsA("StringValue") then
+                heldId = link.Value
+            end
+        end
+
+        if not heldId then
+            msg = "Hold a fish first"
+            return
+        end
+        if heldItem and heldItem.name and fishLib and not fishLib[heldItem.name] then
+            msg = "Held item is not a fish"
+            return
+        end
+        if not sellSingle then
+            msg = "Sell remote unavailable"
+            return
+        end
+
+        local function trySell()
+            if sellSingle:IsA("RemoteFunction") then
+                local ok, res = pcall(function() return sellSingle:InvokeServer(heldId) end)
+                return ok and res ~= false and res ~= nil
+            elseif sellSingle:IsA("RemoteEvent") then
+                sellSingle:FireServer(heldId)
+                return true
+            end
+            return false
+        end
+
+        if trySell() then
+            sold = true
+            msg = "Sold " .. tostring(heldItem and heldItem.name or "held fish")
+            return
+        end
+
+        local hrp = getHRP()
+        if hrp then
+            local prevCF = hrp.CFrame
+            local merchant = Workspace:FindFirstChild("world")
+                and Workspace.world:FindFirstChild("npcs")
+                and Workspace.world.npcs:FindFirstChild("Merchants")
+                and Workspace.world.npcs.Merchants:FindFirstChild("Marc Merchant")
+            local targetCF = (merchant and merchant:GetPivot() * CFrame.new(0, 0, 3)) or CFrame.new(466, 151, 224)
+            hrp.CFrame = targetCF
+            task.wait(0.15)
+            if trySell() then
+                sold = true
+                msg = "Sold " .. tostring(heldItem and heldItem.name or "held fish")
+            else
+                msg = "Could not sell held fish"
+            end
+            task.wait(0.05)
+            if hrp and hrp.Parent then
+                hrp.CFrame = prevCF
+            end
+        end
+    end)
+    return sold, msg
+end
+
 task.spawn(function()
     while true do
         task.wait(Config.AutoSellInterval or 60)
@@ -3256,6 +3329,14 @@ Hub.CreateButton(farmTab, "Sell All Fish", function()
     task.spawn(function()
         local ok = executeAutoSell()
         Hub.Notify("Sales", ok and "Sold fish" or "Nothing to sell", 2)
+        updateBackpackValueLabel()
+    end)
+end, btnStyle)
+
+Hub.CreateButton(farmTab, "Sell Held Fish", function()
+    task.spawn(function()
+        local _, msg = executeSellHeldFish()
+        Hub.Notify("Sales", msg, 2)
         updateBackpackValueLabel()
     end)
 end, btnStyle)
