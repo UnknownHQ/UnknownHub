@@ -2954,20 +2954,30 @@ safeTeleport = function(pos, lookAt, opts)
                 end
             end
 
-            -- Resolve live NPC position if NpcName is provided (only if within 120 studs of expected pos)
+            -- Resolve closest live NPC position if NpcName is provided (wait briefly for NPCs to stream in)
             if opts and opts.NpcName and w and w:FindFirstChild("npcs") then
-                local cleanNpc = string.lower(opts.NpcName:gsub("%s*%b()", "")):gsub("[%s%p]+", "")
-                for _, item in ipairs(w.npcs:GetDescendants()) do
-                    if item:IsA("Model") and item:FindFirstChildOfClass("Humanoid") then
-                        local cn = string.lower(item.Name):gsub("[%s%p]+", "")
-                        if cn == cleanNpc or string.find(cn, cleanNpc, 1, true) then
-                            local npcPos = item:GetPivot().Position
-                            if (npcPos - pos).Magnitude < 120 then
-                                finalPos = npcPos + Vector3.new(0, 0, 3.5)
+                local cleanNpc = string.lower((opts.NpcName:gsub("%s*%b()", "")):gsub("%s*%[.-%]", "")):gsub("[%s%p]+", "")
+                local bestPos, bestDist = nil, 650
+                local npcWait = tick()
+                while not bestPos and tick() - npcWait < 0.9 do
+                    for _, item in ipairs(w.npcs:GetDescendants()) do
+                        if item:IsA("Model") and (item:FindFirstChildOfClass("Humanoid") or item:FindFirstChildWhichIsA("ProximityPrompt", true)) then
+                            local cn = string.lower(item.Name):gsub("[%s%p]+", "")
+                            if cn == cleanNpc or string.find(cn, cleanNpc, 1, true) or string.find(cleanNpc, cn, 1, true) then
+                                local npcPos = item:GetPivot().Position
+                                local d = (npcPos - pos).Magnitude
+                                if d < bestDist then
+                                    bestDist = d
+                                    bestPos = npcPos
+                                end
                             end
-                            break
                         end
                     end
+                    if not bestPos then task.wait(0.12) end
+                end
+                if bestPos then
+                    finalPos = bestPos + Vector3.new(0, 0, 3.5)
+                    usedOfficialSpawn = true
                 end
             end
 
