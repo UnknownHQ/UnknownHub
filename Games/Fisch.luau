@@ -3425,10 +3425,26 @@ Hub.CreateButton(tpTab, "Refresh Players", function()
     end
 end, btnStyle)
 Hub.CreateButton(tpTab, "Teleport to Player", function()
-    local target = selectedPlayerName and Players:FindFirstChild(selectedPlayerName)
-    local tRoot = target and target.Character and target.Character:FindFirstChild("HumanoidRootPart")
-    if tRoot then
-        safeTeleport(tRoot.Position + Vector3.new(0, 2, 0))
+    local pick = selectedPlayerName or (playerDropdown and playerDropdown.Value)
+    if not pick or pick == "No other players" then
+        local opts = getOtherPlayers()
+        pick = opts[1]
+    end
+    local target = pick and Players:FindFirstChild(pick)
+    if not target and pick then
+        local low = string.lower(tostring(pick))
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and (string.lower(p.Name) == low or string.lower(p.DisplayName) == low) then
+                target = p
+                break
+            end
+        end
+    end
+    local tChar = target and (target.Character or Workspace:FindFirstChild(target.Name))
+    local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
+    local tPos = (tRoot and tRoot.Position) or (tChar and tChar:GetPivot().Position)
+    if tPos then
+        safeTeleport(tPos + Vector3.new(0, 2, 0))
     else
         Hub.Notify("Teleport", "Player not found", 2)
     end
