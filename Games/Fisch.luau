@@ -3563,10 +3563,22 @@ Hub.CreateButton(tpTab, "Teleport to Player", function()
             end
         end
     end
+    local loadingBoxPos = Vector3.new(434, -209, 11661)
     local tChar = target and (target.Character or Workspace:FindFirstChild(target.Name))
     local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
     local tPos = (tRoot and tRoot.Position) or (tChar and tChar:GetPivot().Position)
-    if tPos and (tRoot or tPos.Magnitude > 25) then
+    local inLoadingBox = tPos and ((tPos - loadingBoxPos).Magnitude < 250)
+    if inLoadingBox and tChar then
+        local zObj = tChar:FindFirstChild("zone")
+        local zPart = zObj and zObj:IsA("ObjectValue") and zObj.Value
+        if zPart and zPart:IsA("BasePart") and (zPart.Position - loadingBoxPos).Magnitude > 300 then
+            tPos = zPart.Position
+            inLoadingBox = false
+        end
+    end
+    if inLoadingBox or (target and target:GetAttribute("ExitedFromBox") == false) then
+        Hub.Notify("Teleport", "Player is in loading screen", 2)
+    elseif tPos and (tRoot or tPos.Magnitude > 25) then
         safeTeleport(tPos + Vector3.new(0, 2, 0), nil, { TargetPlayer = target })
     else
         Hub.Notify("Teleport", "Player not loaded yet", 2)
@@ -3689,6 +3701,30 @@ Hub.CreateButton(tpTab, "Refresh Teleports", function()
     if npcDropdown and npcDropdown.Refresh then npcDropdown:Refresh(newNpcOpts) end
     Hub.Notify("Teleports", "Refreshed " .. tostring(#newOpts) .. " areas & " .. tostring(#newNpcOpts) .. " NPCs", 2)
 end, btnStyle)
+
+task.spawn(function()
+    local lastCount = #CombinedTpRegistry
+    local lastNpcCount = #NpcRegistry
+    while true do
+        task.wait(5)
+        pcall(function()
+            pcall(refreshLiveTeleports)
+            buildCombinedTeleports()
+            if #CombinedTpRegistry ~= lastCount then
+                lastCount = #CombinedTpRegistry
+                local newOpts = {}
+                for _, item in ipairs(CombinedTpRegistry) do table.insert(newOpts, item.Label) end
+                if combinedDropdown and combinedDropdown.Refresh then combinedDropdown:Refresh(newOpts) end
+            end
+            if #NpcRegistry ~= lastNpcCount then
+                lastNpcCount = #NpcRegistry
+                local newNpcOpts = {}
+                for _, item in ipairs(NpcRegistry) do table.insert(newNpcOpts, formatNpcOption(item)) end
+                if npcDropdown and npcDropdown.Refresh then npcDropdown:Refresh(newNpcOpts) end
+            end
+        end)
+    end
+end)
 
 -- Section: All NPCs
 Hub.CreateSection(tpTab, "NPCs")
