@@ -2844,21 +2844,7 @@ local function refreshLiveTeleports()
             end
         end
     end
-    for lowName, qInfo in pairs(questMap) do
-        if not npcSeen[lowName] then
-            local qPos = nil
-            if zp and qInfo.Loc then
-                local zPart = zp:FindFirstChild(qInfo.Loc)
-                if zPart and zPart:IsA("BasePart") then
-                    qPos = zPart.Position
-                end
-            end
-            if qPos then
-                npcSeen[lowName] = true
-                table.insert(NpcRegistry, { Name = qInfo.Name, Pos = qPos, ZoneName = qInfo.Loc, Tag = "[Quest: " .. qInfo.Title .. "]" })
-            end
-        end
-    end
+
     table.sort(NpcRegistry, function(a, b) return a.Name < b.Name end)
 
     -- Merge notable live interactables into PoiRegistry
@@ -2984,6 +2970,8 @@ safeTeleport = function(pos, lookAt, opts)
                 if bestPos then
                     finalPos = bestPos + Vector3.new(0, 0, 3.5)
                     usedOfficialSpawn = true
+                else
+                    Hub.Notify("Teleport", "NPC not spawned nearby", 2)
                 end
             end
 
