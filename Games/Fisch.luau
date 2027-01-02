@@ -3578,35 +3578,67 @@ Hub.CreateSection(tpTab, "Locations & Areas")
 local CombinedTpRegistry = {}
 local function buildCombinedTeleports()
     table.clear(CombinedTpRegistry)
+    local seenLabel = {}
+
     for _, item in ipairs(IslandRegistry) do
         local clean = (item.Name:gsub("%s*%b()", ""))
-        table.insert(CombinedTpRegistry, {
-            Label = "[AREA] " .. clean,
-            Pos = item.Pos,
-            LookAt = item.LookAt,
-            SpawnFolder = item.SpawnFolder,
-            ZoneName = clean
-        })
+        local lbl = "[LOCATION] " .. clean
+        if not seenLabel[lbl] then
+            seenLabel[lbl] = true
+            table.insert(CombinedTpRegistry, {
+                Label = lbl,
+                Pos = item.Pos,
+                LookAt = item.LookAt,
+                SpawnFolder = item.SpawnFolder,
+                ZoneName = clean
+            })
+        end
     end
+
     for _, item in ipairs(PoiRegistry) do
         local clean = (item.Name:gsub("%s*%b()", ""))
-        table.insert(CombinedTpRegistry, {
-            Label = "[LOCATION] " .. clean,
-            Pos = item.Pos,
-            LookAt = item.LookAt
-        })
+        local lbl = "[SPOT] " .. clean
+        if not seenLabel[lbl] then
+            seenLabel[lbl] = true
+            table.insert(CombinedTpRegistry, {
+                Label = lbl,
+                Pos = item.Pos,
+                LookAt = item.LookAt
+            })
+        end
     end
+
+    for _, sp in ipairs(BestSpotsRegistry) do
+        local clean = (sp.Name:gsub("%s*%b()", ""))
+        local lbl = "[FISH AREA] " .. clean
+        if not seenLabel[lbl] then
+            seenLabel[lbl] = true
+            table.insert(CombinedTpRegistry, {
+                Label = lbl,
+                Pos = sp.Pos,
+                LookAt = sp.LookAt,
+                WaterEdge = true
+            })
+        end
+    end
+
     local fZones = Workspace:FindFirstChild("zones") and Workspace.zones:FindFirstChild("fishing")
     if fZones then
         for _, z in ipairs(fZones:GetChildren()) do
             if z:IsA("BasePart") then
-                table.insert(CombinedTpRegistry, {
-                    Label = "[FISH AREA] " .. z.Name,
-                    Pos = z.Position
-                })
+                local lbl = "[FISH AREA] " .. z.Name
+                if not seenLabel[lbl] then
+                    seenLabel[lbl] = true
+                    table.insert(CombinedTpRegistry, {
+                        Label = lbl,
+                        Pos = z.Position,
+                        WaterEdge = true
+                    })
+                end
             end
         end
     end
+
     table.sort(CombinedTpRegistry, function(a, b) return a.Label < b.Label end)
 end
 buildCombinedTeleports()
@@ -3626,7 +3658,7 @@ local combinedDropdown = Hub.CreateDropdown(tpTab, "Destination", combinedOption
 end)
 Hub.CreateButton(tpTab, "Teleport", function()
     if selectedCombinedTp then
-        safeTeleport(selectedCombinedTp.Pos, selectedCombinedTp.LookAt, { SpawnFolder = selectedCombinedTp.SpawnFolder, ZoneName = selectedCombinedTp.ZoneName })
+        safeTeleport(selectedCombinedTp.Pos, selectedCombinedTp.LookAt, { SpawnFolder = selectedCombinedTp.SpawnFolder, ZoneName = selectedCombinedTp.ZoneName, WaterEdge = selectedCombinedTp.WaterEdge })
     end
 end, btnStyle)
 Hub.CreateButton(tpTab, "Refresh Teleports", function()
