@@ -2914,7 +2914,7 @@ safeTeleport = function(pos, lookAt, opts)
                 end
             end
 
-            -- If teleporting to a player, re-read their live HumanoidRootPart after streaming finishes
+            -- If teleporting to a player, re-read their live HumanoidRootPart (or follow their replicated zone.Value if WorldPivot was stale)
             if opts and opts.TargetPlayer then
                 local tpChar = opts.TargetPlayer.Character or Workspace:FindFirstChild(opts.TargetPlayer.Name)
                 local waitT = tick()
@@ -2922,11 +2922,32 @@ safeTeleport = function(pos, lookAt, opts)
                     task.wait(0.08)
                 end
                 local liveRoot = tpChar and tpChar:FindFirstChild("HumanoidRootPart")
+                if not liveRoot and tpChar then
+                    local zObj = tpChar:FindFirstChild("zone")
+                    local zPart = zObj and zObj:IsA("ObjectValue") and zObj.Value
+                    if zPart and zPart:IsA("BasePart") and (zPart.Position - finalPos).Magnitude > 120 then
+                        char:PivotTo(CFrame.new(zPart.Position + Vector3.new(0, 5, 0)))
+                        if Workspace.StreamingEnabled then
+                            pcall(function() Workspace:RequestStreamAroundAsync(zPart.Position, 5) end)
+                        end
+                        local waitZ = tick()
+                        while not tpChar:FindFirstChild("HumanoidRootPart") and tick() - waitZ < 1.0 do
+                            task.wait(0.08)
+                        end
+                        liveRoot = tpChar:FindFirstChild("HumanoidRootPart")
+                        if not liveRoot then
+                            finalPos = zPart.Position + Vector3.new(0, 5, 0)
+                        end
+                    end
+                end
                 if liveRoot then
                     finalPos = liveRoot.Position + Vector3.new(0, 2, 0)
                     usedOfficialSpawn = true
                 elseif tpChar then
-                    finalPos = tpChar:GetPivot().Position + Vector3.new(0, 3, 0)
+                    local piv = tpChar:GetPivot().Position
+                    if piv.Magnitude > 25 then
+                        finalPos = piv + Vector3.new(0, 3, 0)
+                    end
                     usedOfficialSpawn = true
                 end
             end
