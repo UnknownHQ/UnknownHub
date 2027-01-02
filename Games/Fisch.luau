@@ -2956,17 +2956,23 @@ safeTeleport = function(pos, lookAt, opts)
 
             -- Resolve closest live NPC position if NpcName is provided (wait briefly for NPCs to stream in)
             if opts and opts.NpcName and w and w:FindFirstChild("npcs") then
-                local cleanNpc = string.lower((opts.NpcName:gsub("%s*%b()", "")):gsub("%s*%[.-%]", "")):gsub("[%s%p]+", "")
+                local rawTarget = string.lower((opts.NpcName:gsub("%s*%b()", "")):gsub("%s*%[.-%]", "")):match("^%s*(.-)%s*$") or ""
+                local cleanNpc = rawTarget:gsub("[%s%p]+", "")
                 local bestPos, bestDist = nil, 650
+                local bestExact = false
                 local npcWait = tick()
                 while not bestPos and tick() - npcWait < 0.9 do
                     for _, item in ipairs(w.npcs:GetDescendants()) do
                         if item:IsA("Model") and (item:FindFirstChildOfClass("Humanoid") or item:FindFirstChildWhichIsA("ProximityPrompt", true)) then
-                            local cn = string.lower(item.Name):gsub("[%s%p]+", "")
-                            if cn == cleanNpc or string.find(cn, cleanNpc, 1, true) or string.find(cleanNpc, cn, 1, true) then
+                            local rawItem = string.lower(item.Name):match("^%s*(.-)%s*$") or ""
+                            local cn = rawItem:gsub("[%s%p]+", "")
+                            local isExact = (rawItem == rawTarget) or (cleanNpc ~= "" and cn == cleanNpc)
+                            local isFuzzy = (not isExact) and (#cn >= 4 and #cleanNpc >= 4) and (string.find(cn, cleanNpc, 1, true) or string.find(cleanNpc, cn, 1, true))
+                            if isExact or (not bestExact and isFuzzy) then
                                 local npcPos = item:GetPivot().Position
                                 local d = (npcPos - pos).Magnitude
-                                if d < bestDist then
+                                if (isExact and not bestExact) or (isExact == bestExact and d < bestDist) then
+                                    bestExact = isExact
                                     bestDist = d
                                     bestPos = npcPos
                                 end
