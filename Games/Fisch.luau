@@ -2783,22 +2783,79 @@ local function refreshLiveTeleports()
     end
     table.sort(IslandRegistry, function(a, b) return a.Name < b.Name end)
 
-    -- Merge all live streamed Workspace.world.npcs
+    -- Load SimpleFetchQuests NPC metadata
+    local questMap = {}
+    pcall(function()
+        local sfqMod = ReplicatedStorage:FindFirstChild("shared")
+            and ReplicatedStorage.shared:FindFirstChild("modules")
+            and ReplicatedStorage.shared.modules:FindFirstChild("SimpleFetchQuests")
+        if sfqMod then
+            local ok, sfq = pcall(require, sfqMod)
+            if ok and type(sfq) == "table" then
+                for id, q in pairs(sfq) do
+                    if type(q) == "table" then
+                        local npcName = tostring(id)
+                        local qTitle = (q.Title and q.Title ~= "") and tostring(q.Title) or "Quest"
+                        local qLoc = (q.Location and q.Location ~= "") and tostring(q.Location) or nil
+                        questMap[string.lower(npcName)] = { Name = npcName, Title = qTitle, Loc = qLoc }
+                    end
+                end
+            end
+        end
+    end)
+
+    local function inferNpcTag(rawName)
+        local low = string.lower(rawName)
+        if questMap[low] then
+            return "[Quest: " .. questMap[low].Title .. "]"
+        elseif string.find(low, "merchant", 1, true) then
+            return "[Shop]"
+        elseif string.find(low, "shipwright", 1, true) or string.find(low, "marlon", 1, true) then
+            return "[Boats]"
+        elseif string.find(low, "angler", 1, true) then
+            return "[Angler]"
+        elseif string.find(low, "appraiser", 1, true) then
+            return "[Appraise]"
+        elseif string.find(low, "inn keeper", 1, true) then
+            return "[Spawn]"
+        end
+        return nil
+    end
+
+    -- Merge all live interactive NPCs (Humanoid OR ProximityPrompt) + SimpleFetchQuests NPCs
     local npcSeen = {}
     for _, item in ipairs(NpcRegistry) do
-        local clean = string.lower(item.Name:gsub("%s*%b()", ""))
+        local clean = string.lower((item.Name:gsub("%s*%b()", "")):gsub("%s*%[.-%]", ""))
         npcSeen[clean] = true
+        if not item.Tag then
+            item.Tag = inferNpcTag(item.Name:gsub("%s*%b()", ""))
+        end
     end
     local w = Workspace:FindFirstChild("world")
     local npcsFolder = w and w:FindFirstChild("npcs")
     if npcsFolder then
         for _, obj in ipairs(npcsFolder:GetDescendants()) do
-            if obj:IsA("Model") and obj:FindFirstChildOfClass("Humanoid") then
+            if obj:IsA("Model") and (obj:FindFirstChildOfClass("Humanoid") or obj:FindFirstChildWhichIsA("ProximityPrompt", true)) then
                 local clean = string.lower(obj.Name)
                 if not npcSeen[clean] then
                     npcSeen[clean] = true
-                    table.insert(NpcRegistry, { Name = obj.Name, Pos = obj:GetPivot().Position })
+                    table.insert(NpcRegistry, { Name = obj.Name, Pos = obj:GetPivot().Position, Tag = inferNpcTag(obj.Name) })
                 end
+            end
+        end
+    end
+    for lowName, qInfo in pairs(questMap) do
+        if not npcSeen[lowName] then
+            local qPos = nil
+            if zp and qInfo.Loc then
+                local zPart = zp:FindFirstChild(qInfo.Loc)
+                if zPart and zPart:IsA("BasePart") then
+                    qPos = zPart.Position
+                end
+            end
+            if qPos then
+                npcSeen[lowName] = true
+                table.insert(NpcRegistry, { Name = qInfo.Name, Pos = qPos, ZoneName = qInfo.Loc, Tag = "[Quest: " .. qInfo.Title .. "]" })
             end
         end
     end
@@ -3574,19 +3631,29 @@ Hub.CreateButton(tpTab, "Refresh Teleports", function()
     local newOpts = {}
     for _, item in ipairs(CombinedTpRegistry) do table.insert(newOpts, item.Label) end
     if combinedDropdown and combinedDropdown.Refresh then combinedDropdown:Refresh(newOpts) end
-    Hub.Notify("Teleports", "Refreshed " .. tostring(#newOpts) .. " destinations", 2)
+    local newNpcOpts = {}
+    for _, item in ipairs(NpcRegistry) do table.insert(newNpcOpts, formatNpcOption(item)) end
+    if npcDropdown and npcDropdown.Refresh then npcDropdown:Refresh(newNpcOpts) end
+    Hub.Notify("Teleports", "Refreshed " .. tostring(#newOpts) .. " areas & " .. tostring(#newNpcOpts) .. " NPCs", 2)
 end, btnStyle)
 
 -- Section: All NPCs
 Hub.CreateSection(tpTab, "NPCs")
+local function formatNpcOption(item)
+    local clean = (item.Name:gsub("%s*%b()", ""))
+    if item.Tag and item.Tag ~= "" then
+        return clean .. " " .. item.Tag
+    end
+    return clean
+end
 local selectedNpc = NpcRegistry[1]
 local npcOptions = {}
 for _, item in ipairs(NpcRegistry) do
-    table.insert(npcOptions, (item.Name:gsub("%s*%b()", "")))
+    table.insert(npcOptions, formatNpcOption(item))
 end
-Hub.CreateDropdown(tpTab, "NPC", npcOptions, npcOptions[1], function(val)
+local npcDropdown = Hub.CreateDropdown(tpTab, "NPC", npcOptions, npcOptions[1], function(val)
     for _, item in ipairs(NpcRegistry) do
-        if (item.Name:gsub("%s*%b()", "")) == val then
+        if formatNpcOption(item) == val then
             selectedNpc = item
             break
         end
@@ -3594,7 +3661,7 @@ Hub.CreateDropdown(tpTab, "NPC", npcOptions, npcOptions[1], function(val)
 end)
 Hub.CreateButton(tpTab, "Teleport to NPC", function()
     if selectedNpc then
-        safeTeleport(selectedNpc.Pos, nil, { NpcName = selectedNpc.Name })
+        safeTeleport(selectedNpc.Pos, nil, { NpcName = selectedNpc.Name, ZoneName = selectedNpc.ZoneName })
     end
 end, btnStyle)
 
