@@ -4027,6 +4027,65 @@ Hub.CreateButton(tpTab, "Teleport to NPC", function()
     end
 end, btnStyle)
 
+-- Section: Coordinates & Treasure Map
+Hub.CreateSection(tpTab, "Coordinates & Map")
+
+local xyzInput = ""
+Hub.CreateTextBox(tpTab, "XYZ", "X, Y, Z", function(val)
+    xyzInput = tostring(val or "")
+end)
+
+Hub.CreateButton(tpTab, "Teleport to XYZ", function()
+    local nums = {}
+    for n in string.gmatch(xyzInput, "[-%d%.]+") do
+        local v = tonumber(n)
+        if v then table.insert(nums, v) end
+    end
+    if #nums >= 3 then
+        safeTeleport(Vector3.new(nums[1], nums[2], nums[3]))
+    else
+        Hub.Notify("Teleport", "Enter valid X, Y, Z", 2)
+    end
+end, btnStyle)
+
+Hub.CreateButton(tpTab, "Copy Current XYZ", function()
+    local root = getHRP()
+    if root then
+        local str = string.format("%d, %d, %d", math.floor(root.Position.X), math.floor(root.Position.Y), math.floor(root.Position.Z))
+        if setclipboard then pcall(setclipboard, str) end
+        Hub.Notify("GPS", str, 4)
+    end
+end, btnStyle)
+
+Hub.CreateButton(tpTab, "Teleport to Held Treasure Map", function()
+    local foundPos = nil
+    local repaired = true
+    pcall(function()
+        local InventoryController = require(ReplicatedStorage.client.legacyControllers.InventoryController)
+        local item = InventoryController and InventoryController.EquippedItem
+        if not item and LocalPlayer.Character then
+            local tool = LocalPlayer.Character:FindFirstChildOfClass("Tool")
+            local link = tool and tool:FindFirstChild("link")
+            if link and link:IsA("StringValue") then
+                local DataController = require(ReplicatedStorage.client.legacyControllers.DataController)
+                item = DataController and DataController.InventoryReplicator and DataController.InventoryReplicator:TryIndex({"Inventory", link.Value})
+            end
+        end
+        if item and item.sub and item.sub.x and item.sub.y and item.sub.z then
+            foundPos = Vector3.new(tonumber(item.sub.x), tonumber(item.sub.y), tonumber(item.sub.z))
+            repaired = (item.sub.Repaired ~= false)
+        end
+    end)
+    if foundPos then
+        if not repaired then
+            Hub.Notify("Treasure Map", string.format("Going to (%d, %d, %d) [Unrepaired]", math.floor(foundPos.X), math.floor(foundPos.Y), math.floor(foundPos.Z)), 3)
+        end
+        safeTeleport(foundPos + Vector3.new(0, 3, 0))
+    else
+        Hub.Notify("Treasure Map", "Hold a Treasure Map first", 2)
+    end
+end, btnStyle)
+
 -- Visuals Tab
 local visualsTab = Hub.CreateTab("Visuals", {
     Icon = "👁️",
