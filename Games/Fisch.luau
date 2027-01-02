@@ -13,6 +13,8 @@ local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
 local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
+local CollectionService = game:GetService("CollectionService")
+local TeleportService = game:GetService("TeleportService")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -1378,7 +1380,6 @@ local genericFishingZones = {
     ["terrapin"] = true, ["mushgrove"] = true
 }
 
-local CollectionService = game:GetService("CollectionService")
 local radarGuiNames = { ["radar1"] = true, ["radar1Circular"] = true, ["radar2"] = true, ["radar2Circular"] = true }
 
 local function setNativeFishRadar(enable)
@@ -4136,7 +4137,6 @@ local miscTab = Hub.CreateTab("Misc", {
     ActiveColor = Color3.fromRGB(115, 210, 175)
 })
 
-local TeleportService = game:GetService("TeleportService")
 local function hopServer()
     Hub.Notify("Server", "Finding server...", 2)
     task.spawn(function()
