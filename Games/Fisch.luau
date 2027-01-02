@@ -3639,6 +3639,23 @@ local function buildCombinedTeleports()
         end
     end
 
+    for _, obj in ipairs(CollectionService:GetTagged("abundance")) do
+        local ab = obj:FindFirstChild("Abundance")
+        local abName = (ab and ab.Value and tostring(ab.Value)) or obj:GetAttribute("Abundance")
+        local p = obj:IsA("BasePart") and obj.Position or (obj:IsA("Model") and obj:GetPivot().Position)
+        if p then
+            local lbl = abName and ("[FISH AREA] " .. tostring(abName) .. " - " .. obj.Name) or ("[FISH AREA] " .. obj.Name)
+            if not seenLabel[lbl] then
+                seenLabel[lbl] = true
+                table.insert(CombinedTpRegistry, {
+                    Label = lbl,
+                    Pos = p,
+                    WaterEdge = true
+                })
+            end
+        end
+    end
+
     table.sort(CombinedTpRegistry, function(a, b) return a.Label < b.Label end)
 end
 buildCombinedTeleports()
