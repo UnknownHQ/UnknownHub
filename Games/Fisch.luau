@@ -606,8 +606,15 @@ local function stopCastAnimation()
 end
 
 -- 1. Precision Auto Cast (Async Safe, Water-Probed LookAt, Fast Turnaround)
+local castStartTick = 0
 local function executeCast()
-    if isCasting then return end
+    if isCasting then
+        if tick() - castStartTick > 6 then
+            isCasting = false
+        else
+            return
+        end
+    end
     if not (Config.AutoCast or Config.AutoFarmFish or Config.AutoFarmItem or Config.AutoFarmSpot) then return end
     local ar = getActiveReel()
     if ar and ar.active then return end
@@ -619,17 +626,18 @@ local function executeCast()
     if not rod then return end
 
     if isRodCurrentlyCasted(rod) then
-        if tick() - lastCastTick > 30 then
+        if tick() - lastCastTick > 18 then
             pcall(function()
                 local net = require(ReplicatedStorage.packages.Net)
                 net:RemoteEvent("FishingRod/Reset", -1):FireServer()
-                lastCastTick = tick()
+                lastCastTick = tick() - 0.5
             end)
         end
         return
     end
 
     isCasting = true
+    castStartTick = tick()
     lastCastTick = tick()
     task.spawn(function()
         pcall(function()
@@ -1178,14 +1186,37 @@ local genericFishingZones = {
     ["terrapin"] = true, ["mushgrove"] = true
 }
 
-local radarBoxes = {}
-local function clearRadarBoxes()
-    for _, box in ipairs(radarBoxes) do
-        if box and box.Parent then
-            pcall(function() box:Destroy() end)
+local CollectionService = game:GetService("CollectionService")
+local radarGuiNames = { ["radar1"] = true, ["radar1Circular"] = true, ["radar2"] = true, ["radar2Circular"] = true }
+
+local function setNativeFishRadar(enable)
+    pcall(function()
+        local function toggleIn(obj)
+            if not obj then return end
+            for _, ch in ipairs(obj:GetChildren()) do
+                if radarGuiNames[ch.Name] and (ch:IsA("BillboardGui") or ch:IsA("SurfaceGui")) then
+                    ch.Enabled = enable
+                end
+            end
         end
-    end
-    table.clear(radarBoxes)
+
+        for _, obj in ipairs(CollectionService:GetTagged("abundance")) do
+            toggleIn(obj)
+        end
+        local zones = Workspace:FindFirstChild("zones")
+        local fZones = zones and zones:FindFirstChild("fishing")
+        if fZones then
+            for _, obj in ipairs(fZones:GetChildren()) do
+                toggleIn(obj)
+            end
+        end
+        local act = Workspace:FindFirstChild("active")
+        if act then
+            for _, obj in ipairs(act:GetChildren()) do
+                toggleIn(obj)
+            end
+        end
+    end)
 end
 
 local function collectAllFishingZones()
@@ -1205,19 +1236,11 @@ local function collectAllFishingZones()
                 local dist = lpRoot and math.floor((pos - lpRoot.Position).Magnitude) or 0
                 local tag = fishName or abundance
                 local label = tag and (rawName .. " - " .. tostring(tag)) or rawName
-                local isBoss = (fishName ~= nil) or string.find(string.lower(rawName), "megalodon", 1, true)
-                    or string.find(string.lower(rawName), "kraken", 1, true)
-                    or string.find(string.lower(rawName), "scylla", 1, true)
-                    or string.find(string.lower(rawName), "whale", 1, true)
-                    or string.find(string.lower(rawName), "orca", 1, true)
                 table.insert(found, {
                     Obj = obj,
-                    Adornee = obj:IsA("BasePart") and obj or (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")),
                     Name = label,
                     Pos = pos,
-                    Dist = dist,
-                    IsBoss = isBoss,
-                    IsAbundance = (abundance ~= nil)
+                    Dist = dist
                 })
             end
         end
@@ -1365,6 +1388,11 @@ local function updateRadarHUD(zonesList)
 end
 
 local function refreshAllVisuals()
+    setNativeFishRadar(Config.ZoneRadar == true)
+    if Config.RadarHUD then
+        updateRadarHUD(collectAllFishingZones())
+    end
+
     if not UnknownESP then return end
 
     UnknownESP.Clear("Players")
@@ -1385,40 +1413,6 @@ local function refreshAllVisuals()
                     })
                 end
             end
-        end
-    end
-
-    UnknownESP.Clear("ZoneRadar")
-    clearRadarBoxes()
-    if Config.ZoneRadar or Config.RadarHUD then
-        local zonesList = collectAllFishingZones()
-        if Config.ZoneRadar then
-            local guiRoot = getGuiRoot()
-            for _, z in ipairs(zonesList) do
-                local col = z.IsBoss and Color3.fromRGB(255, 185, 55) or (z.IsAbundance and Color3.fromRGB(70, 225, 255) or Color3.fromRGB(100, 235, 165))
-                if z.Adornee and z.Adornee:IsA("BasePart") then
-                    local box = Instance.new("SelectionBox")
-                    box.Name = "UHRadarCube"
-                    box.Adornee = z.Adornee
-                    box.Color3 = col
-                    box.SurfaceColor3 = col
-                    box.LineThickness = 0.14
-                    box.SurfaceTransparency = 0.88
-                    box.Transparency = 0.25
-                    box.Parent = guiRoot
-                    table.insert(radarBoxes, box)
-                end
-                if z.Adornee then
-                    UnknownESP.Add("ZoneRadar", z.Adornee, {
-                        Text = z.Name,
-                        Color = col,
-                        MaxDist = 25000
-                    })
-                end
-            end
-        end
-        if Config.RadarHUD then
-            updateRadarHUD(zonesList)
         end
     end
 
@@ -2130,13 +2124,26 @@ local function showRodTasksHUD(rod)
         statusLine = statusLine .. "\nMap Status: " .. (mapFound and ("APPEARED (" .. tostring(mapName) .. ")") or "Not currently spawned on map")
     end
 
+    local curLevel, curCash = 0, 0
+    pcall(function()
+        local ls = LocalPlayer:FindFirstChild("leaderstats")
+        if ls and ls:FindFirstChild("Level") then curLevel = tonumber(ls.Level.Value) or 0 end
+        local cc = require(ReplicatedStorage.client.legacyControllers.CurrencyController)
+        if cc and cc.Get then curCash = tonumber(cc:Get()) or 0 end
+    end)
+
     local steps = {}
     local stepNum = 1
     if rod.ReqText and rod.ReqText ~= "None" then
         for part in string.gmatch(rod.ReqText, "[^|]+") do
             local clean = part:match("^%s*(.-)%s*$")
             if clean and clean ~= "" then
-                table.insert(steps, tostring(stepNum) .. ". Complete: " .. clean)
+                local reqLv = tonumber(clean:match("^Level%s+(%d+)$"))
+                local tag = ""
+                if reqLv then
+                    tag = (curLevel >= reqLv) and "[DONE] " or string.format("[Lv.%d/%d] ", curLevel, reqLv)
+                end
+                table.insert(steps, tostring(stepNum) .. ". " .. tag .. clean)
                 stepNum = stepNum + 1
             end
         end
@@ -2148,7 +2155,8 @@ local function showRodTasksHUD(rod)
         stepNum = stepNum + 1
     end
     if rod.DisplayPrice then
-        table.insert(steps, tostring(stepNum) .. ". Purchase for " .. formatComma(rod.DisplayPrice) .. " C$")
+        local priceTag = (curCash >= rod.DisplayPrice) and "[DONE] " or "[Need " .. formatComma(rod.DisplayPrice - curCash) .. " C$] "
+        table.insert(steps, tostring(stepNum) .. ". " .. priceTag .. "Buy for " .. formatComma(rod.DisplayPrice) .. " C$")
     end
 
     local body = Instance.new("TextLabel")
@@ -3401,7 +3409,7 @@ local combinedOptions = {}
 for _, item in ipairs(CombinedTpRegistry) do
     table.insert(combinedOptions, item.Label)
 end
-Hub.CreateDropdown(tpTab, "Select Destination", combinedOptions, combinedOptions[1], function(val)
+local combinedDropdown = Hub.CreateDropdown(tpTab, "Select Destination", combinedOptions, combinedOptions[1], function(val)
     for _, item in ipairs(CombinedTpRegistry) do
         if item.Label == val then
             selectedCombinedTp = item
@@ -3413,6 +3421,14 @@ Hub.CreateButton(tpTab, "Teleport", function()
     if selectedCombinedTp then
         safeTeleport(selectedCombinedTp.Pos, selectedCombinedTp.LookAt, { SpawnFolder = selectedCombinedTp.SpawnFolder, ZoneName = selectedCombinedTp.ZoneName })
     end
+end, btnStyle)
+Hub.CreateButton(tpTab, "Refresh Teleports", function()
+    pcall(refreshLiveTeleports)
+    buildCombinedTeleports()
+    local newOpts = {}
+    for _, item in ipairs(CombinedTpRegistry) do table.insert(newOpts, item.Label) end
+    if combinedDropdown and combinedDropdown.Refresh then combinedDropdown:Refresh(newOpts) end
+    Hub.Notify("Teleports", "Refreshed " .. tostring(#newOpts) .. " destinations", 2)
 end, btnStyle)
 
 -- Section: All NPCs
