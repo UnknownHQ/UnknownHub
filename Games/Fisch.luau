@@ -2049,7 +2049,7 @@ local function setWaypointPath(targetPos, label)
         local root = char and char:FindFirstChild("HumanoidRootPart")
         if not root or not anchor.Parent then return end
         local dist = math.floor((anchor.Position - root.Position).Magnitude)
-        lbl.Text = string.format("%s (%dm)", activePathLabel, dist)
+        lbl.Text = (dist > 220) and string.format("%s (%dm - Use Teleport)", activePathLabel, dist) or string.format("%s (%dm)", activePathLabel, dist)
         if dist <= 14 then
             Hub.Notify("Path", "Arrived at " .. activePathLabel .. "!", 2)
             clearWaypointPath()
@@ -2250,9 +2250,9 @@ local function showRodTasksHUD(rod)
         tpBtn.MouseButton1Click:Connect(function()
             local rp, liveFound = resolveRodTargetPos(rod, mapPos)
             if liveFound or rod.IsRandom then
-                safeTeleport(rp)
+                safeTeleport(rp, nil, { InteractableName = rod.Name })
             else
-                safeTeleport(rp, nil, { SpawnFolder = rod.SpawnFolder, ZoneName = rod.From })
+                safeTeleport(rp, nil, { InteractableName = rod.Name, SpawnFolder = rod.SpawnFolder, ZoneName = rod.HintZone or rod.From })
             end
         end)
     end
@@ -2883,6 +2883,16 @@ safeTeleport = function(pos, lookAt, opts)
                 local sp = folder and folder:FindFirstChildWhichIsA("BasePart", true)
                 if sp then
                     finalPos = sp.Position + Vector3.new(0, 3.5, 0)
+                    usedOfficialSpawn = true
+                end
+            end
+
+            -- Resolve live rod/item pedestal if InteractableName is provided (after streaming!)
+            if opts and opts.InteractableName and w and w:FindFirstChild("interactables") then
+                local interObj = w.interactables:FindFirstChild(opts.InteractableName, true)
+                if interObj then
+                    local ip = interObj:IsA("BasePart") and interObj.Position or interObj:GetPivot().Position
+                    finalPos = ip + Vector3.new(0, 2.5, 3)
                     usedOfficialSpawn = true
                 end
             end
