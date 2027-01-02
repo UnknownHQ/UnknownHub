@@ -146,6 +146,9 @@ local Config = {
     -- Economy
     AutoSell = false,
     AutoSellInterval = 60,
+    KeepRareFish = true,
+    KeepMutatedFish = false,
+    AutoFavouriteRare = false,
     ShowRodPath = false,
 
     -- Visuals & Radar
@@ -820,6 +823,62 @@ local function getAquariumFishIds()
     return aqIds
 end
 
+local protectedRarities = {
+    ["Exotic"] = true, ["Secret"] = true, ["Limited"] = true,
+    ["Special"] = true, ["Relic"] = true, ["Mythical"] = true
+}
+
+local function shouldKeepFish(item, fishData)
+    if not item or not fishData then return false end
+    if Config.KeepRareFish and protectedRarities[tostring(fishData.Rarity)] then
+        return true
+    end
+    if Config.KeepMutatedFish and item.sub then
+        if item.sub.Mutation or item.sub.Shiny or item.sub.Sparkling then
+            return true
+        end
+    end
+    return false
+end
+
+task.spawn(function()
+    while true do
+        task.wait(3)
+        if Config.AutoFavouriteRare then
+            pcall(function()
+                local DataController = require(ReplicatedStorage.client.legacyControllers.DataController)
+                local fishing = require(ReplicatedStorage.shared.modules.fishing)
+                local fishLib = require(ReplicatedStorage.shared.modules.library.fish)
+                local Net = require(ReplicatedStorage.packages.Net)
+                local favEv = Net and Net:RemoteEvent("Backpack/Favourite")
+                local inv = DataController and DataController.InventoryReplicator and DataController.InventoryReplicator:TryIndex({"Inventory"})
+                if favEv and type(inv) == "table" and fishLib then
+                    for id, item in pairs(inv) do
+                        if type(item) == "table" and item.name and fishLib[item.name] then
+                            local fav = item.sub and (item.sub.Favourite or item.sub.Favourited or item.sub.favourite)
+                            if not fav then
+                                local rar = tostring(fishLib[item.name].Rarity or "")
+                                local isRare = (rar == "Exotic" or rar == "Secret" or rar == "Limited" or rar == "Special")
+                                local isHighVal = false
+                                if not isRare and fishing then
+                                    local ok, v = pcall(function() return fishing:SellFish(LocalPlayer, item, true) end)
+                                    if ok and type(v) == "number" and v >= 50000 then
+                                        isHighVal = true
+                                    end
+                                end
+                                if isRare or isHighVal then
+                                    favEv:FireServer(id, true)
+                                    task.wait(0.08)
+                                end
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+    end
+end)
+
 local function getInventorySellValue()
     local total = 0
     local computed = false
@@ -832,7 +891,7 @@ local function getInventorySellValue()
         local aqIds = getAquariumFishIds()
         if type(inv) == "table" and fishing and fishLib then
             for id, item in pairs(inv) do
-                if type(item) == "table" and item.name and fishLib[item.name] and not aqIds[tostring(id)] then
+                if type(item) == "table" and item.name and fishLib[item.name] and not aqIds[tostring(id)] and not shouldKeepFish(item, fishLib[item.name]) then
                     local fav = item.sub and (item.sub.Favourite or item.sub.Favourited or item.sub.favourite)
                     if not fav then
                         local ok, unitVal = pcall(function()
@@ -933,7 +992,7 @@ local function executeAutoSell()
         local toSell = {}
         if type(inv) == "table" and fishLib then
             for id, item in pairs(inv) do
-                if type(item) == "table" and item.name and fishLib[item.name] and not aqIds[tostring(id)] then
+                if type(item) == "table" and item.name and fishLib[item.name] and not aqIds[tostring(id)] and not shouldKeepFish(item, fishLib[item.name]) then
                     local fav = item.sub and (item.sub.Favourite or item.sub.Favourited or item.sub.favourite)
                     if not fav then
                         table.insert(toSell, { id = id, item = item })
@@ -1399,10 +1458,11 @@ local function refreshAllVisuals()
     if Config.PlayerESP then
         for _, p in ipairs(Players:GetPlayers()) do
             if p ~= LocalPlayer and p.Character then
-                local root = p.Character:FindFirstChild("HumanoidRootPart")
+                local adornee = p.Character:FindFirstChild("HumanoidRootPart") or p.Character:FindFirstChildWhichIsA("BasePart") or p.Character
                 local hum = p.Character:FindFirstChildOfClass("Humanoid")
-                if root then
-                    UnknownESP.Add("Players", root, {
+                local piv = p.Character:GetPivot().Position
+                if adornee and (piv.Magnitude > 25 or p.Character:FindFirstChild("HumanoidRootPart")) then
+                    UnknownESP.Add("Players", adornee, {
                         Text = p.Name,
                         Color = Color3.fromRGB(85, 200, 255),
                         Health = hum and hum.Health or nil,
@@ -3142,6 +3202,18 @@ end, btnStyle)
 
 Hub.CreateToggle(farmTab, "Auto Sell", Config.AutoSell, function(val)
     Config.AutoSell = val
+end)
+
+Hub.CreateToggle(farmTab, "Keep Rare Fish", Config.KeepRareFish, function(val)
+    Config.KeepRareFish = val
+end)
+
+Hub.CreateToggle(farmTab, "Keep Mutated Fish", Config.KeepMutatedFish, function(val)
+    Config.KeepMutatedFish = val
+end)
+
+Hub.CreateToggle(farmTab, "Auto Favourite Rare", Config.AutoFavouriteRare, function(val)
+    Config.AutoFavouriteRare = val
 end)
 
 Hub.CreateSlider(farmTab, "Auto Sell Interval", 15, 300, Config.AutoSellInterval, "s", function(val)
