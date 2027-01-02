@@ -525,12 +525,24 @@ local function getActiveEventsList()
     local act = Workspace:FindFirstChild("active")
     if act then
         for _, obj in ipairs(act:GetChildren()) do
-            local low = string.lower(obj.Name)
-            if string.find(low, "whirlpool", 1, true) or string.find(low, "meteor", 1, true)
-                or string.find(low, "boss", 1, true) or string.find(low, "hunt", 1, true)
-                or string.find(low, "sunken", 1, true) or string.find(low, "megalodon", 1, true)
-                or string.find(low, "kraken", 1, true) or string.find(low, "scylla", 1, true) then
+            if not obj:IsA("Folder") and obj.Name ~= "WaterDetailModels" then
                 addObj(obj, nil)
+            end
+        end
+        for _, subName in ipairs({"bosses", "meteorItems", "roamingFish"}) do
+            local sub = act:FindFirstChild(subName)
+            if sub then
+                for _, ch in ipairs(sub:GetChildren()) do
+                    addObj(ch, "[Event]")
+                end
+            end
+        end
+    end
+    local ep = Workspace:FindFirstChild("EventParts")
+    if ep then
+        for _, d in ipairs(ep:GetDescendants()) do
+            if d:IsA("BasePart") and (string.find(string.lower(d.Name), "abundance", 1, true) or string.find(string.lower(d.Name), "spawn", 1, true) or d.Parent.Name == "OrnamentSpots") then
+                addObj(d, "[Event]")
             end
         end
     end
@@ -1195,7 +1207,7 @@ local function toggleWaterWalk(enable)
             if not waterPlatform then
                 waterPlatform = Instance.new("Part")
                 waterPlatform.Name = "UnknownWaterPlatform"
-                waterPlatform.Size = Vector3.new(4.5, 1, 4.5)
+                waterPlatform.Size = Vector3.new(3.5, 0.6, 3.5)
                 waterPlatform.Anchored = true
                 waterPlatform.CanCollide = true
                 waterPlatform.CanQuery = false
@@ -1337,7 +1349,16 @@ RunService.RenderStepped:Connect(function()
             local char = LocalPlayer.Character
             local root = char and char:FindFirstChild("HumanoidRootPart")
             if root then
-                waterPlatform.Position = Vector3.new(root.Position.X, 126, root.Position.Z)
+                waterPlatform.Position = Vector3.new(root.Position.X, 127.2, root.Position.Z)
+                local tool = char:FindFirstChildOfClass("Tool")
+                local bobber = tool and tool:FindFirstChild("bobber")
+                if bobber and bobber:IsA("BasePart") and not bobber:FindFirstChild("UHNoCol") then
+                    local nc = Instance.new("NoCollisionConstraint")
+                    nc.Name = "UHNoCol"
+                    nc.Part0 = waterPlatform
+                    nc.Part1 = bobber
+                    nc.Parent = bobber
+                end
             end
         end
 
@@ -1710,6 +1731,13 @@ RunService.RenderStepped:Connect(function()
     end
     if Config.BoatSpeedEnabled then
         pcall(function()
+            local bp = require(ReplicatedStorage.client.legacyControllers.BoatController.BoatPhysics)
+            if bp and bp.currentBoatData then
+                if not bp.currentBoatData._uhOrigMaxSpeed then
+                    bp.currentBoatData._uhOrigMaxSpeed = bp.currentBoatData.MaxSpeed
+                end
+                bp.currentBoatData.MaxSpeed = Config.BoatSpeed or 60
+            end
             local boats = Workspace:FindFirstChild("active") and Workspace.active:FindFirstChild("boats")
             local boat = (boats and boats:FindFirstChild(LocalPlayer.Name))
                 or (hum and hum.SeatPart and hum.SeatPart:FindFirstAncestorOfClass("Model"))
@@ -3878,7 +3906,7 @@ Hub.CreateButton(tpTab, "Teleport to Player", function()
     end
 end, btnStyle)
 
--- Interactive Top-Down World Map (Pan, Zoom, Layer Filters, Click-to-Teleport)
+-- Interactive Top-Down World Map (80% Screen, TL/BR Resize, Island Silhouettes, Hover Tooltips, Layer Filters)
 local worldMapGui = nil
 local function openWorldMap()
     if worldMapGui then
@@ -3892,11 +3920,16 @@ local function openWorldMap()
     worldMapGui.IgnoreGuiInset = true
     worldMapGui.Parent = getGuiRoot()
 
+    local cam = Workspace.CurrentCamera
+    local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+    local initW = math.floor(vp.X * 0.8)
+    local initH = math.floor(vp.Y * 0.8)
+
     local win = Instance.new("Frame")
-    win.Size = UDim2.new(0, 560, 0, 440)
-    win.Position = UDim2.new(0.5, -280, 0.5, -220)
+    win.Size = UDim2.new(0, initW, 0, initH)
+    win.Position = UDim2.new(0, math.floor(vp.X * 0.1), 0, math.floor(vp.Y * 0.1))
     win.BackgroundColor3 = Color3.fromRGB(11, 15, 22)
-    win.BackgroundTransparency = 0.05
+    win.BackgroundTransparency = 0.04
     win.BorderSizePixel = 0
     win.Parent = worldMapGui
     local wc = Instance.new("UICorner"); wc.CornerRadius = UDim.new(0, 10); wc.Parent = win
@@ -3906,16 +3939,17 @@ local function openWorldMap()
     topbar.Size = UDim2.new(1, 0, 0, 34)
     topbar.BackgroundColor3 = Color3.fromRGB(16, 21, 31)
     topbar.BorderSizePixel = 0
+    topbar.Active = true
     topbar.Parent = win
     local tc = Instance.new("UICorner"); tc.CornerRadius = UDim.new(0, 10); tc.Parent = topbar
 
     local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(0, 140, 1, 0)
-    title.Position = UDim2.new(0, 12, 0, 0)
+    title.Size = UDim2.new(0, 200, 1, 0)
+    title.Position = UDim2.new(0, 14, 0, 0)
     title.BackgroundTransparency = 1
     title.Font = Enum.Font.GothamBold
-    title.Text = "Fisch Map"
-    title.TextColor3 = Color3.fromRGB(235, 244, 255)
+    title.Text = "[FISCH WORLD MAP]"
+    title.TextColor3 = Color3.fromRGB(125, 220, 255)
     title.TextSize = 13
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.Parent = topbar
@@ -3929,14 +3963,36 @@ local function openWorldMap()
     closeBtn.Text = "X"
     closeBtn.TextColor3 = Color3.fromRGB(240, 245, 255)
     closeBtn.TextSize = 11
-    closeBtn.ZIndex = 5
+    closeBtn.ZIndex = 6
     closeBtn.Parent = topbar
     local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0, 6); cc.Parent = closeBtn
     closeBtn.Activated:Connect(function()
         if worldMapGui then worldMapGui:Destroy(); worldMapGui = nil end
     end)
 
-    -- Layer filters
+    -- Top-Left (TL) & Bottom-Right (BR) Resize Handles
+    local resizeTL = Instance.new("TextButton")
+    resizeTL.Size = UDim2.new(0, 14, 0, 14)
+    resizeTL.Position = UDim2.new(0, 0, 0, 0)
+    resizeTL.BackgroundColor3 = Color3.fromRGB(75, 165, 215)
+    resizeTL.BackgroundTransparency = 0.35
+    resizeTL.BorderSizePixel = 0
+    resizeTL.Text = ""
+    resizeTL.ZIndex = 8
+    resizeTL.Parent = win
+    local tlc = Instance.new("UICorner"); tlc.CornerRadius = UDim.new(0, 4); tlc.Parent = resizeTL
+
+    local resizeBR = Instance.new("TextButton")
+    resizeBR.Size = UDim2.new(0, 14, 0, 14)
+    resizeBR.Position = UDim2.new(1, -14, 1, -14)
+    resizeBR.BackgroundColor3 = Color3.fromRGB(75, 165, 215)
+    resizeBR.BackgroundTransparency = 0.35
+    resizeBR.BorderSizePixel = 0
+    resizeBR.Text = ""
+    resizeBR.ZIndex = 8
+    resizeBR.Parent = win
+    local brc = Instance.new("UICorner"); brc.CornerRadius = UDim.new(0, 4); brc.Parent = resizeBR
+
     local filters = { Islands = true, Events = true, FishAreas = false, Players = true }
     local filterBar = Instance.new("Frame")
     filterBar.Size = UDim2.new(1, -16, 0, 28)
@@ -3951,13 +4007,37 @@ local function openWorldMap()
     local canvas = Instance.new("Frame")
     canvas.Size = UDim2.new(1, -16, 1, -112)
     canvas.Position = UDim2.new(0, 8, 0, 70)
-    canvas.BackgroundColor3 = Color3.fromRGB(8, 18, 30)
+    canvas.BackgroundColor3 = Color3.fromRGB(7, 17, 30)
     canvas.BorderSizePixel = 0
     canvas.ClipsDescendants = true
     canvas.Active = true
     canvas.Parent = win
     local cvc = Instance.new("UICorner"); cvc.CornerRadius = UDim.new(0, 8); cvc.Parent = canvas
     local cvs = Instance.new("UIStroke"); cvs.Color = Color3.fromRGB(35, 65, 95); cvs.Thickness = 1; cvs.Parent = canvas
+
+    -- Hover Tooltip Pill (styled like Fisch AbundanceVisualise radar1)
+    local hoverTip = Instance.new("Frame")
+    hoverTip.AutomaticSize = Enum.AutomaticSize.X
+    hoverTip.Size = UDim2.new(0, 0, 0, 24)
+    hoverTip.BackgroundColor3 = Color3.fromRGB(13, 16, 23)
+    hoverTip.BackgroundTransparency = 0.08
+    hoverTip.BorderSizePixel = 0
+    hoverTip.Visible = false
+    hoverTip.ZIndex = 20
+    hoverTip.Parent = canvas
+    local htc = Instance.new("UICorner"); htc.CornerRadius = UDim.new(0, 6); htc.Parent = hoverTip
+    local hts = Instance.new("UIStroke"); hts.Color = Color3.fromRGB(125, 220, 255); hts.Thickness = 1.2; hts.Parent = hoverTip
+    local htp = Instance.new("UIPadding"); htp.PaddingLeft = UDim.new(0, 8); htp.PaddingRight = UDim.new(0, 8); htp.Parent = hoverTip
+    local hoverLbl = Instance.new("TextLabel")
+    hoverLbl.AutomaticSize = Enum.AutomaticSize.X
+    hoverLbl.Size = UDim2.new(0, 0, 1, 0)
+    hoverLbl.BackgroundTransparency = 1
+    hoverLbl.Font = Enum.Font.GothamBold
+    hoverLbl.TextSize = 11
+    hoverLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+    hoverLbl.TextStrokeTransparency = 0.35
+    hoverLbl.ZIndex = 21
+    hoverLbl.Parent = hoverTip
 
     local footer = Instance.new("Frame")
     footer.Size = UDim2.new(1, -16, 0, 32)
@@ -3971,8 +4051,8 @@ local function openWorldMap()
     selLbl.Size = UDim2.new(1, -210, 1, 0)
     selLbl.Position = UDim2.new(0, 10, 0, 0)
     selLbl.BackgroundTransparency = 1
-    selLbl.Font = Enum.Font.GothamMedium
-    selLbl.Text = "Click a pin to select"
+    selLbl.Font = Enum.Font.GothamBold
+    selLbl.Text = "[Hover pin for name | Click to select]"
     selLbl.TextColor3 = Color3.fromRGB(215, 230, 248)
     selLbl.TextSize = 11
     selLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -4016,21 +4096,51 @@ local function openWorldMap()
     end)
 
     local centerX, centerZ = 0, 0
-    local scale = 0.032
+    local scale = 0.028
 
     local function drawPins()
         for _, ch in ipairs(canvas:GetChildren()) do
-            if ch:IsA("TextButton") or ch:IsA("Frame") then ch:Destroy() end
+            if ch ~= hoverTip and (ch:IsA("TextButton") or ch:IsA("Frame")) then
+                ch:Destroy()
+            end
         end
+        hoverTip.Visible = false
 
-        local cw = canvas.AbsoluteSize.X > 0 and canvas.AbsoluteSize.X or 544
-        local ch = canvas.AbsoluteSize.Y > 0 and canvas.AbsoluteSize.Y or 328
+        local cw = canvas.AbsoluteSize.X > 0 and canvas.AbsoluteSize.X or (initW - 16)
+        local ch = canvas.AbsoluteSize.Y > 0 and canvas.AbsoluteSize.Y or (initH - 112)
+
+        -- Draw real top-down island/zone terrain footprints from Workspace.zones.player
+        if filters.Islands then
+            local zp = Workspace:FindFirstChild("zones") and Workspace.zones:FindFirstChild("player")
+            if zp then
+                for _, z in ipairs(zp:GetChildren()) do
+                    if z:IsA("BasePart") and z.Size.X < 6000 and z.Size.Z < 6000 and z.Size.X > 40 and z.Size.Z > 40 then
+                        local sx = cw * 0.5 + (z.Position.X - centerX) * scale
+                        local sy = ch * 0.5 + (z.Position.Z - centerZ) * scale
+                        local pw = math.max(4, z.Size.X * scale)
+                        local ph = math.max(4, z.Size.Z * scale)
+                        if sx + pw > 0 and sx - pw < cw and sy + ph > 0 and sy - ph < ch then
+                            local land = Instance.new("Frame")
+                            land.Size = UDim2.new(0, pw, 0, ph)
+                            land.Position = UDim2.new(0, sx - pw * 0.5, 0, sy - ph * 0.5)
+                            land.BackgroundColor3 = Color3.fromRGB(26, 48, 66)
+                            land.BackgroundTransparency = 0.45
+                            land.BorderSizePixel = 0
+                            land.ZIndex = 1
+                            land.Parent = canvas
+                            local lc = Instance.new("UICorner"); lc.CornerRadius = UDim.new(0, 6); lc.Parent = land
+                            local ls = Instance.new("UIStroke"); ls.Color = Color3.fromRGB(55, 105, 140); ls.Thickness = 1; ls.Transparency = 0.55; ls.Parent = land
+                        end
+                    end
+                end
+            end
+        end
 
         local function addPin(name, pos, color, sz, extra)
             if not pos then return end
             local sx = cw * 0.5 + (pos.X - centerX) * scale
             local sy = ch * 0.5 + (pos.Z - centerZ) * scale
-            if sx < -40 or sx > cw + 40 or sy < -20 or sy > ch + 20 then return end
+            if sx < -20 or sx > cw + 20 or sy < -20 or sy > ch + 20 then return end
 
             local pin = Instance.new("TextButton")
             pin.Size = UDim2.new(0, sz, 0, sz)
@@ -4038,51 +4148,51 @@ local function openWorldMap()
             pin.BackgroundColor3 = color
             pin.BorderSizePixel = 0
             pin.Text = ""
-            pin.ZIndex = 3
+            pin.ZIndex = 4
             pin.Parent = canvas
             local pc = Instance.new("UICorner"); pc.CornerRadius = UDim.new(1, 0); pc.Parent = pin
+            local ps = Instance.new("UIStroke"); ps.Color = Color3.fromRGB(10, 14, 20); ps.Thickness = 1.2; ps.Parent = pin
 
-            local lbl = Instance.new("TextLabel")
-            lbl.Size = UDim2.new(0, 120, 0, 14)
-            lbl.Position = UDim2.new(0.5, -60, 0, sz + 1)
-            lbl.BackgroundTransparency = 1
-            lbl.Font = Enum.Font.GothamMedium
-            lbl.Text = name
-            lbl.TextColor3 = color
-            lbl.TextSize = 9
-            lbl.TextStrokeTransparency = 0.35
-            lbl.ZIndex = 3
-            lbl.Parent = pin
-
+            pin.MouseEnter:Connect(function()
+                hoverLbl.Text = "[" .. name .. "]"
+                hoverLbl.TextColor3 = color
+                hts.Color = color
+                hoverTip.Position = UDim2.new(0, math.clamp(sx + 10, 4, cw - 180), 0, math.clamp(sy - 26, 4, ch - 28))
+                hoverTip.Visible = true
+            end)
+            pin.MouseLeave:Connect(function()
+                hoverTip.Visible = false
+            end)
             pin.Activated:Connect(function()
                 selectedPin = { Name = name, Pos = pos, SpawnFolder = extra and extra.SpawnFolder, ZoneName = extra and extra.ZoneName, WaterEdge = extra and extra.WaterEdge }
-                selLbl.Text = string.format("%s (%d, %d, %d)", name, math.floor(pos.X), math.floor(pos.Y), math.floor(pos.Z))
+                selLbl.Text = string.format("[%s]  (%d, %d, %d)", name, math.floor(pos.X), math.floor(pos.Y), math.floor(pos.Z))
+                selLbl.TextColor3 = color
             end)
         end
 
         if filters.Islands then
             for _, item in ipairs(IslandRegistry) do
                 local clean = (item.Name:gsub("%s*%b()", ""))
-                addPin(clean, item.Pos, Color3.fromRGB(115, 200, 255), 8, { SpawnFolder = item.SpawnFolder, ZoneName = clean })
+                addPin(clean, item.Pos, Color3.fromRGB(115, 200, 255), 9, { SpawnFolder = item.SpawnFolder, ZoneName = clean })
             end
         end
         if filters.Events then
             for _, ev in ipairs(getActiveEventsList()) do
                 if ev.Pos then
-                    addPin(ev.Name, ev.Pos, Color3.fromRGB(255, 195, 65), 9, { WaterEdge = true })
+                    addPin(ev.Name, ev.Pos, Color3.fromRGB(255, 200, 70), 10, { WaterEdge = true })
                 end
             end
         end
         if filters.FishAreas then
             for _, sp in ipairs(BestSpotsRegistry) do
-                addPin(sp.Name, sp.Pos, Color3.fromRGB(95, 235, 165), 7, { WaterEdge = true })
+                addPin(sp.Name, sp.Pos, Color3.fromRGB(70, 225, 255), 8, { WaterEdge = true })
             end
             for _, obj in ipairs(CollectionService:GetTagged("abundance")) do
                 local ab = obj:FindFirstChild("Abundance")
                 local abName = (ab and ab.Value and tostring(ab.Value)) or obj.Name
                 local p = obj:IsA("BasePart") and obj.Position or (obj:IsA("Model") and obj:GetPivot().Position)
                 if p then
-                    addPin(abName, p, Color3.fromRGB(95, 235, 165), 7, { WaterEdge = true })
+                    addPin(abName, p, Color3.fromRGB(70, 225, 255), 8, { WaterEdge = true })
                 end
             end
         end
@@ -4093,7 +4203,7 @@ local function openWorldMap()
                 local pos = (hrp and hrp.Position) or (c and c:GetPivot().Position)
                 if pos and pos.Magnitude > 25 then
                     local isMe = (p == LocalPlayer)
-                    addPin(isMe and "YOU" or p.Name, pos, isMe and Color3.fromRGB(255, 95, 120) or Color3.fromRGB(220, 145, 255), isMe and 10 or 7)
+                    addPin(isMe and "YOU" or p.Name, pos, isMe and Color3.fromRGB(255, 85, 110) or Color3.fromRGB(215, 140, 255), isMe and 11 or 8)
                 end
             end
         end
@@ -4101,7 +4211,7 @@ local function openWorldMap()
 
     local function makeFilterBtn(key, label)
         local b = Instance.new("TextButton")
-        b.Size = UDim2.new(0, 78, 0, 24)
+        b.Size = UDim2.new(0, 80, 0, 24)
         b.BackgroundColor3 = filters[key] and Color3.fromRGB(50, 145, 175) or Color3.fromRGB(32, 38, 52)
         b.BorderSizePixel = 0
         b.Font = Enum.Font.GothamBold
@@ -4135,7 +4245,7 @@ local function openWorldMap()
         b.Activated:Connect(function()
             if mult == 0 then
                 centerX, centerZ = 0, 0
-                scale = 0.032
+                scale = 0.028
             else
                 scale = math.clamp(scale * mult, 0.008, 0.25)
             end
@@ -4146,25 +4256,51 @@ local function openWorldMap()
     makeZoomBtn("-", 0.74)
     makeZoomBtn("R", 0)
 
-    -- Drag to pan map
-    local dragging, lastMouse = false, nil
+    -- Dragging: pan canvas, move topbar, resize TL, resize BR
+    local mode, dragStart, startPos, startSize = nil, nil, nil, nil
     canvas.InputBegan:Connect(function(inp)
         if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = true
-            lastMouse = inp.Position
+            mode = "pan"; dragStart = inp.Position
         end
     end)
-    canvas.InputEnded:Connect(function(inp)
+    topbar.InputBegan:Connect(function(inp)
         if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = false
+            mode = "move"; dragStart = inp.Position; startPos = win.Position
         end
+    end)
+    resizeTL.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+            mode = "tl"; dragStart = inp.Position; startPos = win.Position; startSize = win.Size
+        end
+    end)
+    resizeBR.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+            mode = "br"; dragStart = inp.Position; startSize = win.Size
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 then mode = nil end
     end)
     UserInputService.InputChanged:Connect(function(inp)
-        if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement and lastMouse then
-            local delta = inp.Position - lastMouse
-            lastMouse = inp.Position
-            centerX = centerX - delta.X / scale
-            centerZ = centerZ - delta.Y / scale
+        if not mode or inp.UserInputType ~= Enum.UserInputType.MouseMovement or not dragStart then return end
+        local d = inp.Position - dragStart
+        if mode == "pan" then
+            dragStart = inp.Position
+            centerX = centerX - d.X / scale
+            centerZ = centerZ - d.Y / scale
+            drawPins()
+        elseif mode == "move" then
+            win.Position = UDim2.new(0, startPos.X.Offset + d.X, 0, startPos.Y.Offset + d.Y)
+        elseif mode == "br" then
+            win.Size = UDim2.new(0, math.max(380, startSize.X.Offset + d.X), 0, math.max(300, startSize.Y.Offset + d.Y))
+            drawPins()
+        elseif mode == "tl" then
+            local nw = math.max(380, startSize.X.Offset - d.X)
+            local nh = math.max(300, startSize.Y.Offset - d.Y)
+            local dx = startSize.X.Offset - nw
+            local dy = startSize.Y.Offset - nh
+            win.Position = UDim2.new(0, startPos.X.Offset + dx, 0, startPos.Y.Offset + dy)
+            win.Size = UDim2.new(0, nw, 0, nh)
             drawPins()
         end
     end)
@@ -4655,6 +4791,10 @@ Hub.CreateToggle(miscTab, "Boat Speed", Config.BoatSpeedEnabled, function(val)
     Config.BoatSpeedEnabled = val
     if not val then
         pcall(function()
+            local bp = require(ReplicatedStorage.client.legacyControllers.BoatController.BoatPhysics)
+            if bp and bp.currentBoatData and bp.currentBoatData._uhOrigMaxSpeed then
+                bp.currentBoatData.MaxSpeed = bp.currentBoatData._uhOrigMaxSpeed
+            end
             local boats = Workspace:FindFirstChild("active") and Workspace.active:FindFirstChild("boats")
             local boat = boats and boats:FindFirstChild(LocalPlayer.Name)
             local seat = boat and boat:FindFirstChildWhichIsA("VehicleSeat", true)
