@@ -141,6 +141,7 @@ local Config = {
     AutoFarmFish = false,
     AutoFarmItem = false,
     AutoFarmSpot = false,
+    AutoFarmEvent = false,
     AutoEquipTargetBait = true,
 
     -- Economy
@@ -483,6 +484,63 @@ local function isRodCurrentlyCasted(rod)
     return false
 end
 
+local currentTargetEvent = nil
+local function getActiveEventsList()
+    local list = {}
+    local seen = {}
+    local lpRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+
+    local function addObj(obj, labelPrefix)
+        if not obj or seen[obj] then return end
+        if not (obj:IsA("BasePart") or obj:IsA("Model")) then return end
+        seen[obj] = true
+        local p = obj:IsA("BasePart") and obj.Position or obj:GetPivot().Position
+        local ab = obj:FindFirstChild("Abundance")
+        local abName = (ab and ab.Value and tostring(ab.Value)) or obj:GetAttribute("Abundance") or obj:GetAttribute("FishName")
+        local raw = obj.Name or "Event"
+        local name = abName and (raw .. " [" .. tostring(abName) .. "]") or raw
+        if labelPrefix then name = labelPrefix .. " " .. name end
+        local dist = lpRoot and math.floor((p - lpRoot.Position).Magnitude) or 0
+        table.insert(list, {
+            Name = name,
+            Display = string.format("%s (%dm)", name, dist),
+            Pos = p,
+            LookAt = p,
+            Obj = obj,
+            Dist = dist
+        })
+    end
+
+    local zones = Workspace:FindFirstChild("zones")
+    local fz = zones and zones:FindFirstChild("fishing")
+    if fz then
+        for _, obj in ipairs(fz:GetChildren()) do
+            addObj(obj, nil)
+        end
+    end
+    local act = Workspace:FindFirstChild("active")
+    if act then
+        for _, obj in ipairs(act:GetChildren()) do
+            local low = string.lower(obj.Name)
+            if string.find(low, "whirlpool", 1, true) or string.find(low, "meteor", 1, true)
+                or string.find(low, "boss", 1, true) or string.find(low, "hunt", 1, true)
+                or string.find(low, "sunken", 1, true) or string.find(low, "megalodon", 1, true)
+                or string.find(low, "kraken", 1, true) or string.find(low, "scylla", 1, true) then
+                addObj(obj, nil)
+            end
+        end
+    end
+    for _, obj in ipairs(CollectionService:GetTagged("abundance")) do
+        addObj(obj, "[Pool]")
+    end
+
+    table.sort(list, function(a, b) return a.Dist < b.Dist end)
+    if #list == 0 then
+        table.insert(list, { Name = "No active events", Display = "No active events", Pos = nil, Obj = nil })
+    end
+    return list
+end
+
 local function getActiveFarmTarget()
     if Config.AutoFarmFish and currentTargetFish then
         return currentTargetFish
@@ -490,6 +548,8 @@ local function getActiveFarmTarget()
         return currentTargetItem
     elseif Config.AutoFarmSpot and currentBestSpot then
         return currentBestSpot
+    elseif Config.AutoFarmEvent and currentTargetEvent and currentTargetEvent.Obj and currentTargetEvent.Obj.Parent then
+        return currentTargetEvent
     end
     return nil
 end
@@ -618,7 +678,7 @@ local function executeCast()
             return
         end
     end
-    if not (Config.AutoCast or Config.AutoFarmFish or Config.AutoFarmItem or Config.AutoFarmSpot) then return end
+    if not (Config.AutoCast or Config.AutoFarmFish or Config.AutoFarmItem or Config.AutoFarmSpot or Config.AutoFarmEvent) then return end
     local ar = getActiveReel()
     if ar and ar.active then return end
     if isShakingActive() then return end
@@ -789,7 +849,7 @@ end)
 task.spawn(function()
     while true do
         task.wait(0.15)
-        if Config.AutoCast or Config.AutoFarmFish or Config.AutoFarmItem or Config.AutoFarmSpot then
+        if Config.AutoCast or Config.AutoFarmFish or Config.AutoFarmItem or Config.AutoFarmSpot or Config.AutoFarmEvent then
             pcall(function()
                 if not getActiveReel() and not isShakingActive() then
                     executeCast()
@@ -3394,6 +3454,65 @@ Hub.CreateToggle(farmTab, "Auto Farm Spot", Config.AutoFarmSpot, function(val)
     end
 end)
 
+-- Section: Active Events
+Hub.CreateSection(farmTab, "Events")
+local eventList = getActiveEventsList()
+currentTargetEvent = eventList[1]
+local eventOptions = {}
+for _, ev in ipairs(eventList) do table.insert(eventOptions, ev.Display) end
+
+local eventDropdown = Hub.CreateDropdown(farmTab, "Event", eventOptions, eventOptions[1], function(val)
+    for _, ev in ipairs(eventList) do
+        if ev.Display == val then
+            currentTargetEvent = ev
+            break
+        end
+    end
+end)
+
+Hub.CreateButton(farmTab, "Refresh Events", function()
+    eventList = getActiveEventsList()
+    currentTargetEvent = eventList[1]
+    local opts = {}
+    for _, ev in ipairs(eventList) do table.insert(opts, ev.Display) end
+    if eventDropdown and eventDropdown.Refresh then eventDropdown:Refresh(opts) end
+    Hub.Notify("Events", "Found " .. tostring(#opts) .. " active zones/events", 2)
+end, btnStyle)
+
+Hub.CreateButton(farmTab, "Go to Event", function()
+    if currentTargetEvent and currentTargetEvent.Pos then
+        safeTeleport(currentTargetEvent.Pos, currentTargetEvent.LookAt, { WaterEdge = true })
+    else
+        Hub.Notify("Events", "No active event selected", 2)
+    end
+end, btnStyle)
+
+Hub.CreateToggle(farmTab, "Auto Farm Event", Config.AutoFarmEvent, function(val)
+    Config.AutoFarmEvent = val
+    if val then
+        Config.AutoFarmFish = false
+        Config.AutoFarmItem = false
+        Config.AutoFarmSpot = false
+        Config.AutoCast = true
+        Config.AutoShake = true
+        Config.AutoReel = true
+        if currentTargetEvent and currentTargetEvent.Pos then
+            safeTeleport(currentTargetEvent.Pos, currentTargetEvent.LookAt, { WaterEdge = true })
+            Hub.Notify("Events", "Farming " .. currentTargetEvent.Name, 3)
+        else
+            Hub.Notify("Events", "Select an active event first", 2)
+        end
+    else
+        Config.AutoCast = false
+        Config.AutoShake = false
+        Config.AutoReel = false
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then hum:UnequipTools() end
+        Hub.Notify("Events", "Stopped", 2)
+    end
+end)
+
 local shopTab = Hub.CreateTab("Shop", {
     Icon = "🛒",
     Size = 18,
@@ -3935,6 +4054,41 @@ local miscTab = Hub.CreateTab("Misc", {
     Color = Color3.fromRGB(85, 180, 145),
     ActiveColor = Color3.fromRGB(115, 210, 175)
 })
+
+local TeleportService = game:GetService("TeleportService")
+local function hopServer()
+    Hub.Notify("Server", "Finding server...", 2)
+    task.spawn(function()
+        local ok, body = pcall(function()
+            return game:HttpGet("https://games.roblox.com/v1/games/" .. tostring(game.PlaceId) .. "/servers/Public?sortOrder=Asc&limit=100")
+        end)
+        if not ok or not body then
+            Hub.Notify("Server", "Failed to fetch server list", 3)
+            return
+        end
+        local dOk, data = pcall(function() return HttpService:JSONDecode(body) end)
+        local candidates = {}
+        if dOk and data and type(data.data) == "table" then
+            for _, srv in ipairs(data.data) do
+                if srv.id and srv.id ~= game.JobId and (srv.playing or 0) < (srv.maxPlayers or 999) then
+                    table.insert(candidates, srv.id)
+                end
+            end
+        end
+        if #candidates > 0 then
+            local pick = candidates[math.random(1, #candidates)]
+            TeleportService:TeleportToPlaceInstance(game.PlaceId, pick, LocalPlayer)
+        else
+            Hub.Notify("Server", "No available server found", 3)
+        end
+    end)
+end
+
+Hub.CreateSection(miscTab, "Server")
+
+Hub.CreateButton(miscTab, "Hop Server", function()
+    hopServer()
+end, btnStyle)
 
 Hub.CreateSection(miscTab, "Safety")
 
