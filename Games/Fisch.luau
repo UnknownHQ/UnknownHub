@@ -174,6 +174,8 @@ local Config = {
     WalkSpeed = 16,
     BoatSpeedEnabled = false,
     BoatSpeed = 60,
+    FlyBoat = false,
+    FlyBoatSpeed = 120,
     JumpPower = 50
 }
 
@@ -1740,6 +1742,33 @@ local function stopFly()
     if hum then hum.PlatformStand = false end
 end
 
+local boatFlyBV = nil
+local boatFlyBG = nil
+local function stopBoatFly()
+    if boatFlyBV then pcall(function() boatFlyBV:Destroy() end); boatFlyBV = nil end
+    if boatFlyBG then pcall(function() boatFlyBG:Destroy() end); boatFlyBG = nil end
+end
+
+local function getOwnedBoat()
+    local char = LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if hum and hum.SeatPart and hum.SeatPart:IsA("VehicleSeat") then
+        local m = hum.SeatPart:FindFirstAncestorOfClass("Model")
+        if m then return m end
+    end
+    local boats = Workspace:FindFirstChild("active") and Workspace.active:FindFirstChild("boats")
+    if boats then
+        local mine = boats:FindFirstChild(LocalPlayer.Name)
+        if mine then return mine end
+        for _, b in ipairs(boats:GetChildren()) do
+            if b:GetAttribute("Owner") == LocalPlayer.Name or (b:FindFirstChild("Owner") and tostring(b.Owner.Value) == LocalPlayer.Name) then
+                return b
+            end
+        end
+    end
+    return nil
+end
+
 local function setNoclip(enable)
     local char = LocalPlayer.Character
     if not char then return end
@@ -1822,6 +1851,45 @@ RunService.RenderStepped:Connect(function()
         flyBV.Velocity = (move.Magnitude > 0 and move.Unit or Vector3.zero) * (Config.FlySpeed or 60)
     elseif flyBV then
         stopFly()
+    end
+
+    local boatSeat = hum and hum.SeatPart
+    if Config.FlyBoat and boatSeat and boatSeat:IsA("VehicleSeat") then
+        local boat = boatSeat:FindFirstAncestorOfClass("Model")
+        local base = boat and (boat:FindFirstChild("Base") or boat.PrimaryPart or boatSeat)
+        if base then
+            if not boatFlyBV or boatFlyBV.Parent ~= base then
+                stopBoatFly()
+                boatFlyBV = Instance.new("BodyVelocity")
+                boatFlyBV.Name = "UH_BoatFlyBV"
+                boatFlyBV.MaxForce = Vector3.new(9e6, 9e6, 9e6)
+                boatFlyBV.Velocity = Vector3.zero
+                boatFlyBV.Parent = base
+                boatFlyBG = Instance.new("BodyGyro")
+                boatFlyBG.Name = "UH_BoatFlyBG"
+                boatFlyBG.MaxTorque = Vector3.new(9e6, 9e6, 9e6)
+                boatFlyBG.P = 9e4
+                boatFlyBG.Parent = base
+            end
+            local cam = Workspace.CurrentCamera
+            local bmove = Vector3.zero
+            if cam then
+                if UserInputService:IsKeyDown(Enum.KeyCode.W) then bmove = bmove + cam.CFrame.LookVector end
+                if UserInputService:IsKeyDown(Enum.KeyCode.S) then bmove = bmove - cam.CFrame.LookVector end
+                if UserInputService:IsKeyDown(Enum.KeyCode.A) then bmove = bmove - cam.CFrame.RightVector end
+                if UserInputService:IsKeyDown(Enum.KeyCode.D) then bmove = bmove + cam.CFrame.RightVector end
+                if UserInputService:IsKeyDown(Enum.KeyCode.E) or UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+                    bmove = bmove + Vector3.new(0, 1, 0)
+                end
+                if UserInputService:IsKeyDown(Enum.KeyCode.Q) or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then
+                    bmove = bmove - Vector3.new(0, 1, 0)
+                end
+                boatFlyBG.CFrame = cam.CFrame
+            end
+            boatFlyBV.Velocity = (bmove.Magnitude > 0 and bmove.Unit or Vector3.zero) * (Config.FlyBoatSpeed or 120)
+        end
+    elseif boatFlyBV then
+        stopBoatFly()
     end
 end)
 
@@ -3155,9 +3223,66 @@ end
 
 pcall(refreshLiveTeleports)
 
+local function teleportBoatTo(targetPos)
+    if not targetPos then return end
+    task.spawn(function()
+        local ok, err = pcall(function()
+            local boat = getOwnedBoat()
+            if not boat then
+                Hub.Notify("Boat", "Spawn or sit in a boat first", 2)
+                return
+            end
+            if Workspace.StreamingEnabled then
+                pcall(function() LocalPlayer:RequestStreamAroundAsync(targetPos) end)
+            end
+            pcall(function()
+                local bp = require(ReplicatedStorage.client.legacyControllers.BoatController.BoatPhysics)
+                if bp then
+                    bp.currentSpeed = 0
+                    bp._springVelocity = 0
+                    bp.currentVerticalSpeed = 0
+                    bp.currentBoost = 0
+                    if bp.currentBoat and bp.currentBoat.Motor then
+                        bp.currentBoat.Motor.LineVelocity = 0
+                    end
+                end
+            end)
+            local savedAnchor = {}
+            for _, p in ipairs(boat:GetDescendants()) do
+                if p:IsA("BasePart") then
+                    savedAnchor[p] = p.Anchored
+                    p.Anchored = true
+                    p.AssemblyLinearVelocity = Vector3.zero
+                    p.AssemblyAngularVelocity = Vector3.zero
+                end
+            end
+            boat:PivotTo(CFrame.new(targetPos + Vector3.new(0, 3, 0)))
+            task.wait(0.08)
+            for p, wasAnchored in pairs(savedAnchor) do
+                if p and p.Parent then
+                    p.AssemblyLinearVelocity = Vector3.zero
+                    p.AssemblyAngularVelocity = Vector3.zero
+                    p.Anchored = wasAnchored
+                end
+            end
+            Hub.Notify("Boat", "Boat teleported", 2)
+        end)
+        if not ok then
+            Hub.Notify("Boat", tostring(err), 2)
+        end
+    end)
+end
+local teleportBoatToPos = teleportBoatTo
+
 local isTeleporting = false
 safeTeleport = function(pos, lookAt, opts)
     if not pos or isTeleporting then return end
+    local preChar = LocalPlayer.Character
+    local preHum = preChar and preChar:FindFirstChildOfClass("Humanoid")
+    if preHum and preHum.SeatPart and preHum.SeatPart:IsA("VehicleSeat") then
+        teleportBoatTo(pos)
+        return
+    end
     isTeleporting = true
     task.spawn(function()
         pcall(function()
@@ -3165,7 +3290,7 @@ safeTeleport = function(pos, lookAt, opts)
             local root = char and char:FindFirstChild("HumanoidRootPart")
             if not root then return end
 
-            -- Dismount seat / clear zipline attachments cleanly like TeleportPlayerClient
+            -- Clear zipline / non-boat seat cleanly
             pcall(function() ReplicatedStorage.events.exitzipline:Fire() end)
             local hum = char:FindFirstChildOfClass("Humanoid")
             if hum and hum.SeatPart then
@@ -3870,6 +3995,21 @@ local tpTab = Hub.CreateTab("Teleports", {
     ActiveColor = Color3.fromRGB(180, 175, 235)
 })
 
+Hub.CreateSection(tpTab, "Quick Actions")
+Hub.CreateButton(tpTab, "Open 3D World Map", function()
+    openWorldMap()
+end, btnStyle)
+
+Hub.CreateButton(tpTab, "Teleport to Spawned Boat", function()
+    local boat = getOwnedBoat()
+    if boat then
+        local p = boat:GetPivot().Position + Vector3.new(0, 6, 0)
+        safeTeleport(p, p)
+    else
+        Hub.Notify("Boat", "No spawned boat found", 2)
+    end
+end, btnStyle)
+
 -- Section: Teleport to Player
 Hub.CreateSection(tpTab, "Players")
 local function getOtherPlayers()
@@ -4442,10 +4582,6 @@ local function openWorldMap()
         worldMapCleanup = nil
     end
 end
-Hub.CreateButton(tpTab, "Open World Map", function()
-    openWorldMap()
-end, btnStyle)
-
 -- Section: Teleport to Event
 Hub.CreateSection(tpTab, "Events")
 local tpEventList = getActiveEventsList()
@@ -4677,36 +4813,7 @@ Hub.CreateButton(tpTab, "Teleport to XYZ", function()
     end
 end, btnStyle)
 
-local function teleportBoatToPos(targetPos)
-    if not targetPos then return end
-    task.spawn(function()
-        local ok, err = pcall(function()
-            local char = LocalPlayer.Character
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            local boats = Workspace:FindFirstChild("active") and Workspace.active:FindFirstChild("boats")
-            local boat = (boats and boats:FindFirstChild(LocalPlayer.Name))
-                or (hum and hum.SeatPart and hum.SeatPart:FindFirstAncestorOfClass("Model"))
-            if not boat then
-                Hub.Notify("Boat", "Spawn or sit in a boat first", 2)
-                return
-            end
-            if Workspace.StreamingEnabled then
-                pcall(function() Workspace:RequestStreamAroundAsync(targetPos, 4) end)
-            end
-            for _, p in ipairs(boat:GetDescendants()) do
-                if p:IsA("BasePart") then
-                    p.AssemblyLinearVelocity = Vector3.zero
-                    p.AssemblyAngularVelocity = Vector3.zero
-                end
-            end
-            boat:PivotTo(CFrame.new(targetPos))
-            Hub.Notify("Boat", "Boat teleported", 2)
-        end)
-        if not ok then
-            Hub.Notify("Boat", tostring(err), 2)
-        end
-    end)
-end
+
 
 Hub.CreateButton(tpTab, "Teleport Boat to XYZ", function()
     local nums = {}
@@ -4983,5 +5090,24 @@ end)
 Hub.CreateSlider(miscTab, "Boat Speed Value", 25, 300, Config.BoatSpeed, function(val)
     Config.BoatSpeed = val
 end)
+
+Hub.CreateToggle(miscTab, "Fly Boat (WASD + E/Q)", Config.FlyBoat, function(val)
+    Config.FlyBoat = val
+    if not val then stopBoatFly() end
+end)
+
+Hub.CreateSlider(miscTab, "Fly Boat Speed", 30, 400, Config.FlyBoatSpeed, function(val)
+    Config.FlyBoatSpeed = val
+end)
+
+Hub.CreateButton(miscTab, "Teleport to Spawned Boat", function()
+    local boat = getOwnedBoat()
+    if boat then
+        local p = boat:GetPivot().Position + Vector3.new(0, 6, 0)
+        safeTeleport(p, p)
+    else
+        Hub.Notify("Boat", "No spawned boat found", 2)
+    end
+end, btnStyle)
 
 Hub.Notify("Fisch", "Loaded | " .. SafetyStatusText, 4)
