@@ -1394,7 +1394,25 @@ RunService.RenderStepped:Connect(function()
                 end
             end
             if root then
-                waterPlatform.Position = Vector3.new(root.Position.X, 128.4, root.Position.Z)
+                local wp = RaycastParams.new()
+                wp.FilterType = Enum.RaycastFilterType.Exclude
+                wp.FilterDescendantsInstances = { char, waterPlatform, Workspace:FindFirstChild("zones") }
+                wp.IgnoreWater = false
+                local waterY = nil
+                local hit = Workspace:Raycast(root.Position + Vector3.new(0, 18, 0), Vector3.new(0, -45, 0), wp)
+                if hit and hit.Material == Enum.Material.Water then
+                    waterY = hit.Position.Y
+                else
+                    local seaHit = Workspace:Raycast(Vector3.new(root.Position.X, 136, root.Position.Z), Vector3.new(0, -20, 0), wp)
+                    if seaHit and seaHit.Material == Enum.Material.Water then
+                        waterY = seaHit.Position.Y
+                    end
+                end
+                if waterY then
+                    waterPlatform.Position = Vector3.new(root.Position.X, waterY + 0.9, root.Position.Z)
+                else
+                    waterPlatform.Position = Vector3.new(root.Position.X, -500, root.Position.Z)
+                end
                 local tool = char:FindFirstChildOfClass("Tool")
                 local bobber = tool and tool:FindFirstChild("bobber")
                 if bobber and bobber:IsA("BasePart") and not bobber:FindFirstChild("UHNoCol") then
@@ -1744,9 +1762,16 @@ end
 
 local boatFlyBV = nil
 local boatFlyBG = nil
+local savedBoatConstraints = {}
 local function stopBoatFly()
     if boatFlyBV then pcall(function() boatFlyBV:Destroy() end); boatFlyBV = nil end
     if boatFlyBG then pcall(function() boatFlyBG:Destroy() end); boatFlyBG = nil end
+    for inst, wasEnabled in pairs(savedBoatConstraints) do
+        pcall(function()
+            if inst and inst.Parent then inst.Enabled = wasEnabled end
+        end)
+    end
+    table.clear(savedBoatConstraints)
 end
 
 local function getOwnedBoat()
@@ -1858,16 +1883,26 @@ RunService.RenderStepped:Connect(function()
         local boat = boatSeat:FindFirstAncestorOfClass("Model")
         local base = boat and (boat:FindFirstChild("Base") or boat.PrimaryPart or boatSeat)
         if base then
+            for _, cname in ipairs({"PlaneConstraint", "FlightMotor", "MoveResist", "Motor", "Align", "Steer", "SimpleSteer"}) do
+                local c = boat:FindFirstChild(cname, true)
+                if c and (c:IsA("Constraint") or c:IsA("PlaneConstraint") or c:IsA("LinearVelocity") or c:IsA("AngularVelocity") or c:IsA("AlignOrientation")) then
+                    if savedBoatConstraints[c] == nil then
+                        savedBoatConstraints[c] = c.Enabled
+                    end
+                    if c.Enabled then c.Enabled = false end
+                end
+            end
             if not boatFlyBV or boatFlyBV.Parent ~= base then
-                stopBoatFly()
+                if boatFlyBV then pcall(function() boatFlyBV:Destroy() end) end
+                if boatFlyBG then pcall(function() boatFlyBG:Destroy() end) end
                 boatFlyBV = Instance.new("BodyVelocity")
                 boatFlyBV.Name = "UH_BoatFlyBV"
-                boatFlyBV.MaxForce = Vector3.new(9e6, 9e6, 9e6)
+                boatFlyBV.MaxForce = Vector3.new(9e9, 9e9, 9e9)
                 boatFlyBV.Velocity = Vector3.zero
                 boatFlyBV.Parent = base
                 boatFlyBG = Instance.new("BodyGyro")
                 boatFlyBG.Name = "UH_BoatFlyBG"
-                boatFlyBG.MaxTorque = Vector3.new(9e6, 9e6, 9e6)
+                boatFlyBG.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
                 boatFlyBG.P = 9e4
                 boatFlyBG.Parent = base
             end
@@ -3307,7 +3342,7 @@ safeTeleport = function(pos, lookAt, opts)
 
             if Workspace.StreamingEnabled then
                 pcall(function()
-                    Workspace:RequestStreamAroundAsync(pos, 5)
+                    LocalPlayer:RequestStreamAroundAsync(pos)
                 end)
             end
 
@@ -3445,12 +3480,25 @@ safeTeleport = function(pos, lookAt, opts)
                     return false
                 end
 
+                local ovParams = OverlapParams.new()
+                ovParams.FilterType = Enum.RaycastFilterType.Exclude
+                ovParams.FilterDescendantsInstances = { char, Workspace:FindFirstChild("zones") }
+
                 local function isGoodLanding(pt)
-                    local gHit = Workspace:Raycast(pt + Vector3.new(0, 45, 0), Vector3.new(0, -240, 0), rayParams)
+                    local ceil = Workspace:Raycast(pt + Vector3.new(0, 4, 0), Vector3.new(0, 55, 0), rayParams)
+                    local startY = ceil and 20 or 250
+                    local distY = ceil and -80 or -500
+                    local gHit = Workspace:Raycast(pt + Vector3.new(0, startY, 0), Vector3.new(0, distY, 0), rayParams)
                     if not gHit or not gHit.Instance or isHazardPart(gHit.Instance) then return nil end
                     local stand = gHit.Position + Vector3.new(0, 3.5, 0)
-                    -- Reject if inside a wall/under a ceiling
+                    -- Reject if inside a solid object/wall or under low ceiling
                     if Workspace:Raycast(stand, Vector3.new(0, 6, 0), rayParams) then return nil end
+                    local inside = Workspace:GetPartBoundsInBox(CFrame.new(stand + Vector3.new(0, 1, 0)), Vector3.new(2.5, 4, 2.5), ovParams)
+                    for _, b in ipairs(inside) do
+                        if b.CanCollide and not b:IsDescendantOf(char) then
+                            return nil
+                        end
+                    end
                     -- Reject if submerged under Terrain water
                     local wHit = Workspace:Raycast(stand + Vector3.new(0, 60, 0), Vector3.new(0, -65, 0), waterParams)
                     if wHit and wHit.Material == Enum.Material.Water and wHit.Position.Y > stand.Y - 1.5 then
@@ -3988,6 +4036,7 @@ Hub.CreateButton(shopTab, "Buy Boat", function()
     end
 end, btnStyle)
 
+local openWorldMap
 local tpTab = Hub.CreateTab("Teleports", {
     Icon = "📍",
     Size = 18,
@@ -4000,15 +4049,22 @@ Hub.CreateButton(tpTab, "Open 3D World Map", function()
     openWorldMap()
 end, btnStyle)
 
-Hub.CreateButton(tpTab, "Teleport to Spawned Boat", function()
+local function tpToSpawnedBoat()
     local boat = getOwnedBoat()
-    if boat then
-        local p = boat:GetPivot().Position + Vector3.new(0, 6, 0)
-        safeTeleport(p, p)
-    else
+    if not boat then
         Hub.Notify("Boat", "No spawned boat found", 2)
+        return
     end
-end, btnStyle)
+    local bp = boat:FindFirstChild("Base") or boat:FindFirstChildWhichIsA("VehicleSeat", true) or boat:FindFirstChildWhichIsA("BasePart")
+    local p = bp and bp.Position or boat:GetPivot().Position
+    if p.Y < -400 or (not bp and p.Magnitude < 10) then
+        Hub.Notify("Boat", "Boat is despawned / in void — respawn it", 3)
+        return
+    end
+    safeTeleport(p + Vector3.new(0, 6, 0), p)
+end
+
+Hub.CreateButton(tpTab, "Teleport to Spawned Boat", tpToSpawnedBoat, btnStyle)
 
 -- Section: Teleport to Player
 Hub.CreateSection(tpTab, "Players")
@@ -4092,7 +4148,7 @@ end, btnStyle)
 -- Interactive Top-Down World Map (80% Screen, TL/BR Resize, Island Silhouettes, Hover Tooltips, Layer Filters)
 local worldMapGui = nil
 local worldMapCleanup = nil
-local function openWorldMap()
+openWorldMap = function()
     if worldMapCleanup then
         pcall(worldMapCleanup)
         worldMapCleanup = nil
@@ -5100,14 +5156,6 @@ Hub.CreateSlider(miscTab, "Fly Boat Speed", 30, 400, Config.FlyBoatSpeed, functi
     Config.FlyBoatSpeed = val
 end)
 
-Hub.CreateButton(miscTab, "Teleport to Spawned Boat", function()
-    local boat = getOwnedBoat()
-    if boat then
-        local p = boat:GetPivot().Position + Vector3.new(0, 6, 0)
-        safeTeleport(p, p)
-    else
-        Hub.Notify("Boat", "No spawned boat found", 2)
-    end
-end, btnStyle)
+Hub.CreateButton(miscTab, "Teleport to Spawned Boat", tpToSpawnedBoat, btnStyle)
 
 Hub.Notify("Fisch", "Loaded | " .. SafetyStatusText, 4)
