@@ -3806,6 +3806,56 @@ Hub.CreateToggle(visualsTab, "Remove Fog", Config.RemoveFog, function(val)
     setRemoveFog(val)
 end)
 
+-- Client-Side Safety Audit & Feature Guard
+local FeatureDetected = {}
+local SafetyStatusText = "Status: Checking..."
+
+local function runSafetyAudit()
+    table.clear(FeatureDetected)
+    local issues = {}
+    local hasGethui = pcall(function() return gethui and gethui() end)
+    if not hasGethui then
+        table.insert(issues, "No gethui()")
+    end
+
+    -- Scan LocalPlayer.PlayerScripts & Character for unexpected anti-cheat watchers
+    pcall(function()
+        local ps = LocalPlayer:FindFirstChild("PlayerScripts")
+        if ps then
+            for _, s in ipairs(ps:GetChildren()) do
+                local low = string.lower(s.Name)
+                if string.find(low, "anticheat", 1, true) or string.find(low, "exploit", 1, true) then
+                    FeatureDetected["Fly"] = true
+                    FeatureDetected["Noclip"] = true
+                    FeatureDetected["WalkSpeed"] = true
+                    table.insert(issues, "Client watcher: " .. s.Name)
+                end
+            end
+        end
+    end)
+
+    if #issues == 0 then
+        SafetyStatusText = "Status: Safe (gethui active, 0 client flags)"
+    else
+        SafetyStatusText = "Status: Warning (" .. table.concat(issues, ", ") .. ")"
+    end
+    return SafetyStatusText
+end
+
+runSafetyAudit()
+
+local function guardFeature(featureKey, toggleRef, val)
+    if val and FeatureDetected[featureKey] then
+        Config[featureKey] = false
+        if toggleRef and toggleRef.Set then
+            pcall(function() toggleRef:Set(false) end)
+        end
+        Hub.Notify("Safety", "This feature is unavailable, Reason: Detected", 4)
+        return false
+    end
+    return true
+end
+
 -- Misc Tab (Pre-latest, right before Settings)
 local miscTab = Hub.CreateTab("Misc", {
     Icon = "⚙️",
@@ -3813,6 +3863,13 @@ local miscTab = Hub.CreateTab("Misc", {
     Color = Color3.fromRGB(85, 180, 145),
     ActiveColor = Color3.fromRGB(115, 210, 175)
 })
+
+Hub.CreateSection(miscTab, "Safety")
+
+Hub.CreateButton(miscTab, "Check Safety Status", function()
+    local st = runSafetyAudit()
+    Hub.Notify("Safety", st, 4)
+end, btnStyle)
 
 Hub.CreateSection(miscTab, "Player")
 
@@ -3832,7 +3889,9 @@ end)
 
 Hub.CreateSection(miscTab, "Movement")
 
-Hub.CreateToggle(miscTab, "Fly", Config.Fly, function(val)
+local flyToggle
+flyToggle = Hub.CreateToggle(miscTab, "Fly", Config.Fly, function(val)
+    if not guardFeature("Fly", flyToggle, val) then return end
     Config.Fly = val
     if not val then stopFly() end
 end)
@@ -3841,12 +3900,16 @@ Hub.CreateSlider(miscTab, "Fly Speed", 20, 200, Config.FlySpeed, function(val)
     Config.FlySpeed = val
 end)
 
-Hub.CreateToggle(miscTab, "Noclip", Config.Noclip, function(val)
+local noclipToggle
+noclipToggle = Hub.CreateToggle(miscTab, "Noclip", Config.Noclip, function(val)
+    if not guardFeature("Noclip", noclipToggle, val) then return end
     Config.Noclip = val
     setNoclip(val)
 end)
 
-Hub.CreateToggle(miscTab, "WalkSpeed", Config.WalkSpeedEnabled, function(val)
+local wsToggle
+wsToggle = Hub.CreateToggle(miscTab, "WalkSpeed", Config.WalkSpeedEnabled, function(val)
+    if not guardFeature("WalkSpeed", wsToggle, val) then return end
     Config.WalkSpeedEnabled = val
     if not val then
         local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
@@ -3858,4 +3921,4 @@ Hub.CreateSlider(miscTab, "WalkSpeed", 16, 120, Config.WalkSpeed, function(val)
     Config.WalkSpeed = val
 end)
 
-Hub.Notify("Unknown Hub", "Fisch Loaded", 3)
+Hub.Notify("Fisch", "Loaded | " .. SafetyStatusText, 4)
