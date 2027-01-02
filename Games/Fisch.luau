@@ -1016,23 +1016,63 @@ local savedLighting = {
 }
 local savedAtmospheres = {}
 
+local frozenPos = nil
+local freezeBP = nil
+local freezeBG = nil
+
 local function setFreezeCharacter(enable)
     pcall(function()
+        if freezeBP then pcall(function() freezeBP:Destroy() end); freezeBP = nil end
+        if freezeBG then pcall(function() freezeBG:Destroy() end); freezeBG = nil end
         local char = LocalPlayer.Character
         local root = char and char:FindFirstChild("HumanoidRootPart")
-        if root then
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.AssemblyAngularVelocity = Vector3.zero
-            root.Anchored = enable
+        if not root then return end
+        root.Anchored = false
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        if enable then
+            frozenPos = root.CFrame
+            freezeBP = Instance.new("BodyPosition")
+            freezeBP.Name = "UHFreezeBP"
+            freezeBP.MaxForce = Vector3.new(1e6, 1e6, 1e6)
+            freezeBP.P = 5e4
+            freezeBP.D = 1e3
+            freezeBP.Position = root.Position
+            freezeBP.Parent = root
+
+            freezeBG = Instance.new("BodyGyro")
+            freezeBG.Name = "UHFreezeBG"
+            freezeBG.MaxTorque = Vector3.new(1e6, 1e6, 1e6)
+            freezeBG.P = 5e4
+            freezeBG.D = 1e3
+            freezeBG.CFrame = root.CFrame
+            freezeBG.Parent = root
+        else
+            frozenPos = nil
         end
     end)
 end
+
+RunService.Heartbeat:Connect(function()
+    if Config.FreezeCharacter and frozenPos then
+        local char = LocalPlayer.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if root then
+            if root.Anchored then root.Anchored = false end
+            if (root.Position - frozenPos.Position).Magnitude > 1.5 then
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.CFrame = frozenPos
+            end
+        end
+    end
+end)
 
 LocalPlayer.CharacterAdded:Connect(function(char)
     if Config.FreezeCharacter then
         local root = char:WaitForChild("HumanoidRootPart", 5)
         if root then
-            root.Anchored = true
+            task.wait(0.2)
+            setFreezeCharacter(true)
         end
     end
 end)
@@ -2875,10 +2915,6 @@ Hub.CreateSection(farmTab, "Automation")
 Hub.CreateToggle(farmTab, "Auto Cast", Config.AutoCast, function(val)
     Config.AutoCast = val
     Hub.Notify("Auto Cast", val and "Enabled" or "Disabled", 2)
-end)
-
-Hub.CreateToggle(farmTab, "Hide Cast Animation", Config.DisableCastAnim, function(val)
-    Config.DisableCastAnim = val
 end)
 
 Hub.CreateSlider(farmTab, "Cast Power", 10, 100, Config.CastPower, "%", function(val)
