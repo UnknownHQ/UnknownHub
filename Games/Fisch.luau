@@ -2914,21 +2914,62 @@ safeTeleport = function(pos, lookAt, opts)
                 end
             end
 
-            -- Snap cleanly to solid collidable ground with headroom check (avoids inside walls/under floors)
+            -- If teleporting to a player, re-read their live HumanoidRootPart after streaming finishes
+            if opts and opts.TargetPlayer then
+                local tpChar = opts.TargetPlayer.Character or Workspace:FindFirstChild(opts.TargetPlayer.Name)
+                local waitT = tick()
+                while tpChar and not tpChar:FindFirstChild("HumanoidRootPart") and tick() - waitT < 1.0 do
+                    task.wait(0.08)
+                end
+                local liveRoot = tpChar and tpChar:FindFirstChild("HumanoidRootPart")
+                if liveRoot then
+                    finalPos = liveRoot.Position + Vector3.new(0, 2, 0)
+                    usedOfficialSpawn = true
+                elseif tpChar then
+                    finalPos = tpChar:GetPivot().Position + Vector3.new(0, 3, 0)
+                    usedOfficialSpawn = true
+                end
+            end
+
+            -- Snap cleanly to dry solid ground (rejects kill zones, lava, brine, acid, ceilings, and submerged water)
             if not usedOfficialSpawn then
+                local waterParams = RaycastParams.new()
+                waterParams.FilterType = Enum.RaycastFilterType.Exclude
+                waterParams.FilterDescendantsInstances = { char, Workspace:FindFirstChild("zones") }
+                waterParams.IgnoreWater = false
+
+                local function isHazardPart(inst)
+                    if not inst then return true end
+                    local low = string.lower(inst.Name)
+                    if low == "ocean" or string.find(low, "lava", 1, true) or string.find(low, "kill", 1, true)
+                        or string.find(low, "acid", 1, true) or string.find(low, "brine", 1, true)
+                        or string.find(low, "poison", 1, true) or string.find(low, "toxic", 1, true)
+                        or string.find(low, "hazard", 1, true) or string.find(low, "void", 1, true) then
+                        return true
+                    end
+                    if inst:GetAttribute("Kill") or inst:GetAttribute("Damage") then
+                        return true
+                    end
+                    return false
+                end
+
                 local function isGoodLanding(pt)
-                    local gHit = Workspace:Raycast(pt + Vector3.new(0, 40, 0), Vector3.new(0, -220, 0), rayParams)
-                    if not gHit or not gHit.Instance then return nil end
-                    if string.find(string.lower(gHit.Instance.Name), "lava", 1, true) or gHit.Instance.Name == "Ocean" then return nil end
+                    local gHit = Workspace:Raycast(pt + Vector3.new(0, 45, 0), Vector3.new(0, -240, 0), rayParams)
+                    if not gHit or not gHit.Instance or isHazardPart(gHit.Instance) then return nil end
                     local stand = gHit.Position + Vector3.new(0, 3.5, 0)
-                    local ceilHit = Workspace:Raycast(stand, Vector3.new(0, 6, 0), rayParams)
-                    if ceilHit then return nil end
+                    -- Reject if inside a wall/under a ceiling
+                    if Workspace:Raycast(stand, Vector3.new(0, 6, 0), rayParams) then return nil end
+                    -- Reject if submerged under Terrain water
+                    local wHit = Workspace:Raycast(stand + Vector3.new(0, 60, 0), Vector3.new(0, -65, 0), waterParams)
+                    if wHit and wHit.Material == Enum.Material.Water and wHit.Position.Y > stand.Y - 1.5 then
+                        return nil
+                    end
                     return stand
                 end
 
                 local landed = isGoodLanding(finalPos)
                 if not landed then
-                    for _, r in ipairs({10, 20, 35}) do
+                    for _, r in ipairs({10, 20, 35, 55, 80}) do
                         for a = 0, 315, 45 do
                             local rad = math.rad(a)
                             local cand = isGoodLanding(finalPos + Vector3.new(math.cos(rad) * r, 0, math.sin(rad) * r))
@@ -3033,7 +3074,7 @@ for _, f in ipairs(TargetFishRegistry) do
     table.insert(fishOptions, f.Name .. " (" .. f.Zone .. ")")
 end
 
-Hub.CreateDropdown(farmTab, "Select Target Fish", fishOptions, fishOptions[1], function(val)
+Hub.CreateDropdown(farmTab, "Target Fish", fishOptions, fishOptions[1], function(val)
     local name = val:match("^(.-)%s*%(") or val
     for _, f in ipairs(TargetFishRegistry) do
         if f.Name == name then
@@ -3075,14 +3116,14 @@ Hub.CreateToggle(farmTab, "Auto Farm Fish", Config.AutoFarmFish, function(val)
     end
 end)
 
-Hub.CreateToggle(farmTab, "Auto Equip Target Bait", Config.AutoEquipTargetBait, function(val)
+Hub.CreateToggle(farmTab, "Auto Equip Bait", Config.AutoEquipTargetBait, function(val)
     Config.AutoEquipTargetBait = val
     if val and currentTargetFish and currentTargetFish.Bait then
         equipBaitRemote(currentTargetFish.Bait)
     end
 end)
 
-Hub.CreateButton(farmTab, "Teleport to Fish Spot", function()
+Hub.CreateButton(farmTab, "Go to Fish", function()
     if currentTargetFish then
         safeTeleport(currentTargetFish.Pos, currentTargetFish.LookAt, { WaterEdge = true, ZoneName = currentTargetFish.Zone })
         if Config.AutoEquipTargetBait and currentTargetFish.Bait then
@@ -3099,7 +3140,7 @@ for _, itm in ipairs(TargetItemRegistry) do
     table.insert(itemOptions, itm.Name .. " (" .. itm.Spot .. ")")
 end
 
-Hub.CreateDropdown(farmTab, "Select Target Item", itemOptions, itemOptions[1], function(val)
+Hub.CreateDropdown(farmTab, "Target Item", itemOptions, itemOptions[1], function(val)
     local name = val:match("^(.-)%s*%(") or val
     for _, itm in ipairs(TargetItemRegistry) do
         if itm.Name == name then
@@ -3141,7 +3182,7 @@ Hub.CreateToggle(farmTab, "Auto Farm Items", Config.AutoFarmItem, function(val)
     end
 end)
 
-Hub.CreateButton(farmTab, "Teleport to Item Spot", function()
+Hub.CreateButton(farmTab, "Go to Item", function()
     if currentTargetItem then
         safeTeleport(currentTargetItem.Pos, currentTargetItem.LookAt, { WaterEdge = true })
         if currentTargetItem.RecommendedBait then
@@ -3151,14 +3192,14 @@ Hub.CreateButton(farmTab, "Teleport to Item Spot", function()
 end, btnStyle)
 
 -- Section: Best Farming Spots
-Hub.CreateSection(farmTab, "Best Farming Spots")
+Hub.CreateSection(farmTab, "Best Spots")
 
 local bestSpotOptions = {}
 for _, sp in ipairs(BestSpotsRegistry) do
     table.insert(bestSpotOptions, sp.Name)
 end
 
-Hub.CreateDropdown(farmTab, "Select Best Spot", bestSpotOptions, bestSpotOptions[1], function(val)
+Hub.CreateDropdown(farmTab, "Best Spot", bestSpotOptions, bestSpotOptions[1], function(val)
     for _, sp in ipairs(BestSpotsRegistry) do
         if sp.Name == val then
             currentBestSpot = sp
@@ -3170,13 +3211,13 @@ Hub.CreateDropdown(farmTab, "Select Best Spot", bestSpotOptions, bestSpotOptions
     end
 end)
 
-Hub.CreateButton(farmTab, "Teleport to Best Spot", function()
+Hub.CreateButton(farmTab, "Go to Spot", function()
     if currentBestSpot then
         safeTeleport(currentBestSpot.Pos, currentBestSpot.LookAt, { WaterEdge = true })
     end
 end, btnStyle)
 
-Hub.CreateToggle(farmTab, "Auto Farm at Best Spot", Config.AutoFarmSpot, function(val)
+Hub.CreateToggle(farmTab, "Auto Farm Spot", Config.AutoFarmSpot, function(val)
     Config.AutoFarmSpot = val
     if val then
         Config.AutoFarmFish = false
@@ -3207,7 +3248,7 @@ local shopTab = Hub.CreateTab("Shop", {
 })
 
 -- Section: Fishing Rods
-Hub.CreateSection(shopTab, "Fishing Rods")
+Hub.CreateSection(shopTab, "Rods")
 local selectedRod = RodRegistry[1]
 local function formatRodOption(item)
     local pStr = item.DisplayPrice and formatPrice(item.DisplayPrice) or "Task/Special"
@@ -3221,7 +3262,7 @@ local rodOptions = {}
 for _, item in ipairs(RodRegistry) do
     table.insert(rodOptions, formatRodOption(item))
 end
-local rodDropdown = Hub.CreateDropdown(shopTab, "Select Rod", rodOptions, rodOptions[1], function(val)
+local rodDropdown = Hub.CreateDropdown(shopTab, "Rod", rodOptions, rodOptions[1], function(val)
     local name = val:match("^(.-)%s*|") or val
     for _, item in ipairs(RodRegistry) do
         if item.Name == name then
@@ -3245,7 +3286,7 @@ Hub.CreateToggle(shopTab, "Show Path to Rod", Config.ShowRodPath, function(val)
         end
     end
 end)
-Hub.CreateButton(shopTab, "View Rod Tasks & Info", function()
+Hub.CreateButton(shopTab, "Rod Info", function()
     if selectedRod then
         showRodTasksHUD(selectedRod)
         if selectedRod.IsRandom and rodDropdown and rodDropdown.Refresh then
@@ -3257,7 +3298,7 @@ Hub.CreateButton(shopTab, "View Rod Tasks & Info", function()
         end
     end
 end, btnStyle)
-Hub.CreateButton(shopTab, "Buy Selected Rod", function()
+Hub.CreateButton(shopTab, "Buy Rod", function()
     if selectedRod then
         local ok = purchaseRemote(selectedRod.Name, "rod", selectedRod.Pos, 1, selectedRod)
         if not ok and (selectedRod.ReqText ~= "None" or selectedRod.Hint ~= "") then
@@ -3267,13 +3308,13 @@ Hub.CreateButton(shopTab, "Buy Selected Rod", function()
 end, btnStyle)
 
 -- Section: Totems & Relics
-Hub.CreateSection(shopTab, "Totems & Relics")
+Hub.CreateSection(shopTab, "Totems")
 local selectedTotem = TotemRegistry[1]
 local totemOptions = {}
 for _, item in ipairs(TotemRegistry) do
     table.insert(totemOptions, item.Name .. " | " .. formatPrice(item.Price))
 end
-Hub.CreateDropdown(shopTab, "Select Totem / Relic", totemOptions, totemOptions[1], function(val)
+Hub.CreateDropdown(shopTab, "Totem", totemOptions, totemOptions[1], function(val)
     local name = val:match("^(.-)%s*|") or val
     for _, item in ipairs(TotemRegistry) do
         if item.Name == name then
@@ -3282,20 +3323,20 @@ Hub.CreateDropdown(shopTab, "Select Totem / Relic", totemOptions, totemOptions[1
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Totem", function()
+Hub.CreateButton(shopTab, "Buy Totem", function()
     if selectedTotem then
         purchaseRemote(selectedTotem.Name, "item", selectedTotem.Pos, 1)
     end
 end, btnStyle)
 
 -- Section: Diving & Gear
-Hub.CreateSection(shopTab, "Diving & Gear")
+Hub.CreateSection(shopTab, "Gear")
 local selectedGear = GearRegistry[1]
 local gearOptions = {}
 for _, item in ipairs(GearRegistry) do
     table.insert(gearOptions, item.Name .. " | " .. formatPrice(item.Price))
 end
-Hub.CreateDropdown(shopTab, "Select Gear", gearOptions, gearOptions[1], function(val)
+Hub.CreateDropdown(shopTab, "Gear", gearOptions, gearOptions[1], function(val)
     local name = val:match("^(.-)%s*|") or val
     for _, item in ipairs(GearRegistry) do
         if item.Name == name then
@@ -3304,20 +3345,20 @@ Hub.CreateDropdown(shopTab, "Select Gear", gearOptions, gearOptions[1], function
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Gear", function()
+Hub.CreateButton(shopTab, "Buy Gear", function()
     if selectedGear then
         purchaseRemote(selectedGear.Name, "item", selectedGear.Pos, 1)
     end
 end, btnStyle)
 
 -- Section: Utility & Tools
-Hub.CreateSection(shopTab, "Utility & Tools")
+Hub.CreateSection(shopTab, "Tools")
 local selectedUtility = UtilityRegistry[1]
 local utilityOptions = {}
 for _, item in ipairs(UtilityRegistry) do
     table.insert(utilityOptions, item.Name .. " | " .. formatPrice(item.Price))
 end
-Hub.CreateDropdown(shopTab, "Select Utility", utilityOptions, utilityOptions[1], function(val)
+Hub.CreateDropdown(shopTab, "Tool", utilityOptions, utilityOptions[1], function(val)
     local name = val:match("^(.-)%s*|") or val
     for _, item in ipairs(UtilityRegistry) do
         if item.Name == name then
@@ -3326,20 +3367,20 @@ Hub.CreateDropdown(shopTab, "Select Utility", utilityOptions, utilityOptions[1],
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Utility", function()
+Hub.CreateButton(shopTab, "Buy Tool", function()
     if selectedUtility then
         purchaseRemote(selectedUtility.Name, "item", selectedUtility.Pos, 1)
     end
 end, btnStyle)
 
 -- Section: Bait & Crates
-Hub.CreateSection(shopTab, "Bait & Crates")
+Hub.CreateSection(shopTab, "Bait")
 local selectedBait = BaitRegistry[1]
 local baitOptions = {}
 for _, item in ipairs(BaitRegistry) do
     table.insert(baitOptions, item.Name .. " | " .. formatPrice(item.Price))
 end
-Hub.CreateDropdown(shopTab, "Select Bait", baitOptions, baitOptions[1], function(val)
+Hub.CreateDropdown(shopTab, "Bait", baitOptions, baitOptions[1], function(val)
     local name = val:match("^(.-)%s*|") or val
     for _, item in ipairs(BaitRegistry) do
         if item.Name == name then
@@ -3348,7 +3389,7 @@ Hub.CreateDropdown(shopTab, "Select Bait", baitOptions, baitOptions[1], function
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Bait", function()
+Hub.CreateButton(shopTab, "Buy Bait", function()
     if selectedBait then
         purchaseRemote(selectedBait.Name, "bait", selectedBait.Pos, 1)
     end
@@ -3361,7 +3402,7 @@ local boatOptions = {}
 for _, item in ipairs(BoatRegistry) do
     table.insert(boatOptions, item.Name .. " | " .. formatPrice(item.Price))
 end
-Hub.CreateDropdown(shopTab, "Select Boat", boatOptions, boatOptions[1], function(val)
+Hub.CreateDropdown(shopTab, "Boat", boatOptions, boatOptions[1], function(val)
     local name = val:match("^(.-)%s*|") or val
     for _, item in ipairs(BoatRegistry) do
         if item.Name == name then
@@ -3370,7 +3411,7 @@ Hub.CreateDropdown(shopTab, "Select Boat", boatOptions, boatOptions[1], function
         end
     end
 end)
-Hub.CreateButton(shopTab, "Buy Selected Boat", function()
+Hub.CreateButton(shopTab, "Buy Boat", function()
     if selectedBoat then
         purchaseBoat(selectedBoat.Name)
     end
@@ -3400,7 +3441,7 @@ local function getOtherPlayers()
 end
 local playerOptions = getOtherPlayers()
 local selectedPlayerName = playerOptions[1]
-local playerDropdown = Hub.CreateDropdown(tpTab, "Select Player", playerOptions, playerOptions[1], function(val)
+local playerDropdown = Hub.CreateDropdown(tpTab, "Player", playerOptions, playerOptions[1], function(val)
     selectedPlayerName = val
 end)
 Players.PlayerAdded:Connect(function()
@@ -3443,10 +3484,10 @@ Hub.CreateButton(tpTab, "Teleport to Player", function()
     local tChar = target and (target.Character or Workspace:FindFirstChild(target.Name))
     local tRoot = tChar and tChar:FindFirstChild("HumanoidRootPart")
     local tPos = (tRoot and tRoot.Position) or (tChar and tChar:GetPivot().Position)
-    if tPos then
-        safeTeleport(tPos + Vector3.new(0, 2, 0))
+    if tPos and (tRoot or tPos.Magnitude > 25) then
+        safeTeleport(tPos + Vector3.new(0, 2, 0), nil, { TargetPlayer = target })
     else
-        Hub.Notify("Teleport", "Player not found", 2)
+        Hub.Notify("Teleport", "Player not loaded yet", 2)
     end
 end, btnStyle)
 
@@ -3493,7 +3534,7 @@ local combinedOptions = {}
 for _, item in ipairs(CombinedTpRegistry) do
     table.insert(combinedOptions, item.Label)
 end
-local combinedDropdown = Hub.CreateDropdown(tpTab, "Select Destination", combinedOptions, combinedOptions[1], function(val)
+local combinedDropdown = Hub.CreateDropdown(tpTab, "Destination", combinedOptions, combinedOptions[1], function(val)
     for _, item in ipairs(CombinedTpRegistry) do
         if item.Label == val then
             selectedCombinedTp = item
@@ -3522,7 +3563,7 @@ local npcOptions = {}
 for _, item in ipairs(NpcRegistry) do
     table.insert(npcOptions, (item.Name:gsub("%s*%b()", "")))
 end
-Hub.CreateDropdown(tpTab, "Select NPC", npcOptions, npcOptions[1], function(val)
+Hub.CreateDropdown(tpTab, "NPC", npcOptions, npcOptions[1], function(val)
     for _, item in ipairs(NpcRegistry) do
         if (item.Name:gsub("%s*%b()", "")) == val then
             selectedNpc = item
@@ -3566,7 +3607,7 @@ Hub.CreateToggle(visualsTab, "Player ESP", Config.PlayerESP, function(val)
     pcall(refreshAllVisuals)
 end)
 
-Hub.CreateToggle(visualsTab, "Chest & Event ESP", Config.ChestESP, function(val)
+Hub.CreateToggle(visualsTab, "Chest ESP", Config.ChestESP, function(val)
     Config.ChestESP = val
     pcall(refreshAllVisuals)
 end)
@@ -3636,7 +3677,7 @@ Hub.CreateToggle(miscTab, "WalkSpeed", Config.WalkSpeedEnabled, function(val)
     end
 end)
 
-Hub.CreateSlider(miscTab, "WalkSpeed Value", 16, 120, Config.WalkSpeed, function(val)
+Hub.CreateSlider(miscTab, "WalkSpeed", 16, 120, Config.WalkSpeed, function(val)
     Config.WalkSpeed = val
 end)
 
