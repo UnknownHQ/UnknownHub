@@ -1735,6 +1735,15 @@ pcall(function()
     end
 
     local zp = Workspace:FindFirstChild("zones") and Workspace.zones:FindFirstChild("player")
+    local zpList = {}
+    if zp then
+        for _, zPart in ipairs(zp:GetChildren()) do
+            if zPart:IsA("BasePart") and #zPart.Name >= 5 and zPart.Name ~= "Ocean" then
+                table.insert(zpList, zPart)
+            end
+        end
+        table.sort(zpList, function(a, b) return #a.Name > #b.Name end)
+    end
     local merged = {}
     for name, r in pairs(rodLib) do
         if type(r) == "table" and not r.AdminOnly then
@@ -1760,9 +1769,24 @@ pcall(function()
                     ["Tidefall"] = "Tidefall"
                 }
                 local fromStr = tostring(r.From or "")
-                local sf = fromToSpawn[fromStr]
+                local hintStr = r.Hint and tostring(r.Hint) or ""
+                local hintLow = string.lower(hintStr)
+                local hintZone = nil
+                local hintPos = nil
+                for _, zPart in ipairs(zpList) do
+                    if string.find(hintLow, string.lower(zPart.Name), 1, true) then
+                        hintZone = zPart.Name
+                        hintPos = zPart.Position
+                        break
+                    end
+                end
+
+                local sf = fromToSpawn[hintZone or fromStr]
+                if hintZone and hintZone ~= fromStr and not fromToSpawn[hintZone] then
+                    sf = nil
+                end
                 local prev = existingByName[tostring(name)]
-                local pos = prev and prev.Pos or nil
+                local pos = hintPos or (prev and prev.Pos) or nil
                 if not pos and zp and fromStr ~= "" then
                     local zPart = zp:FindFirstChild(fromStr)
                     if zPart and zPart:IsA("BasePart") then
@@ -1791,7 +1815,10 @@ pcall(function()
                     DisplayPrice = hasPrice and p or nil,
                     Pos = pos,
                     SpawnFolder = sf,
-                    From = tostring(r.From or "Unknown"),
+                    HintZone = hintZone,
+                    MinDist = tonumber(r.MinDistanceToPurchase) or 0,
+                    LevelReq = tonumber(r.LevelRequirement) or 0,
+                    From = tostring(hintZone or r.From or "Unknown"),
                     ReqText = (#reqs > 0) and table.concat(reqs, " | ") or "None",
                     Hint = r.Hint and tostring(r.Hint) or "",
                     IsRandom = isRandom
@@ -2470,7 +2497,7 @@ local function purchaseItemAtLocation(targetPos, modelName, itemType)
     end
 end
 
-local function purchaseRemote(modelName, itemType, fallbackPos, qty)
+local function purchaseRemote(modelName, itemType, fallbackPos, qty, meta)
     local events = ReplicatedStorage:FindFirstChild("events")
     if modelName == "Aurora Totem" then
         local ok, res, msg = pcall(function()
@@ -2485,13 +2512,44 @@ local function purchaseRemote(modelName, itemType, fallbackPos, qty)
         return false
     end
 
+    if meta then
+        local curCash, curLevel = 0, 0
+        pcall(function()
+            local cc = require(ReplicatedStorage.client.legacyControllers.CurrencyController)
+            if cc and cc.Get then curCash = tonumber(cc:Get()) or 0 end
+            local ls = LocalPlayer:FindFirstChild("leaderstats")
+            if ls and ls:FindFirstChild("Level") then curLevel = tonumber(ls.Level.Value) or 0 end
+        end)
+        if meta.DisplayPrice and curCash < meta.DisplayPrice then
+            Hub.Notify("Shop", "Need " .. formatComma(meta.DisplayPrice - curCash) .. " more C$", 3)
+            return false
+        end
+        if meta.LevelReq and meta.LevelReq > 0 and curLevel < meta.LevelReq then
+            Hub.Notify("Shop", "Requires Lv." .. tostring(meta.LevelReq), 3)
+            return false
+        end
+    end
+
     if modelName == "Random Rod" then
         local found, mapPos = findRandomRodOnMap()
         if found and mapPos then
             safeTeleport(mapPos + Vector3.new(0, 2, 0))
             task.wait(0.4)
         else
-            Hub.Notify("Shop", "Random Rod is not spawned on the map. Check Daily Shopkeeper (requires Lv.100).", 4)
+            Hub.Notify("Shop", "Random Rod is not spawned (check Daily Shopkeeper, Lv.100)", 4)
+            return false
+        end
+    end
+
+    -- Rods with MinDistanceToPurchase require your character to be within range of the pedestal
+    if meta and meta.MinDist and meta.MinDist > 0 and fallbackPos then
+        local hrp = getHRP()
+        local w = Workspace:FindFirstChild("world")
+        local inter = w and w:FindFirstChild("interactables")
+        local liveObj = inter and inter:FindFirstChild(modelName)
+        local objPos = liveObj and (liveObj:IsA("BasePart") and liveObj.Position or liveObj:GetPivot().Position) or fallbackPos
+        if not hrp or (hrp.Position - objPos).Magnitude > meta.MinDist then
+            return purchaseItemAtLocation(objPos, modelName, itemType)
         end
     end
 
@@ -3191,7 +3249,7 @@ Hub.CreateButton(shopTab, "View Rod Tasks & Info", function()
 end, btnStyle)
 Hub.CreateButton(shopTab, "Buy Selected Rod", function()
     if selectedRod then
-        local ok = purchaseRemote(selectedRod.Name, "rod", selectedRod.Pos, 1)
+        local ok = purchaseRemote(selectedRod.Name, "rod", selectedRod.Pos, 1, selectedRod)
         if not ok and (selectedRod.ReqText ~= "None" or selectedRod.Hint ~= "") then
             showRodTasksHUD(selectedRod)
         end
